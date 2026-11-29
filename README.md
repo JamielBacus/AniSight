@@ -30,7 +30,7 @@ quarter) go into `data/raw/psa/`. See `data/README.md`.
 3. **Phase 3, demo** — map + per-province forecast web app
 
 ## Live site
-AniSight: `https://<project>.vercel.app` (fill in after the first deploy).
+AniSight: `https://anisight-app.vercel.app` (fill in after the first deploy).
 
 The site is the static folder `app/`. It reads only `app/data/*.json`, which
 `cropyield export` writes.
