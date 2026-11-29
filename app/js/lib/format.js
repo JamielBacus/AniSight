@@ -1,6 +1,6 @@
 // Pure helpers for AniSight: formatting, quarter handling, colour scale, hash state and
 // selecting the rows to draw. No DOM access here, so everything is testable with
-// `node --test app/tests`.
+// `node --test 'app/tests/*.test.mjs'`.
 
 export const CROPS = ['palay', 'corn'];
 export const CROP_LABELS = { palay: 'Palay (rice)', corn: 'Corn' };
@@ -58,6 +58,31 @@ export function pctWords(v, subject = '', { normalWord = 'normal' } = {}) {
   const prefix = subject ? `${subject} ` : '';
   if (r === 0) return `${prefix}about ${normalWord}`;
   return `${prefix}${Math.abs(r)}% ${r > 0 ? 'above' : 'below'} ${normalWord}`;
+}
+
+// ---------------------------------------------------------------- vs last 5 years
+
+// `pct` and `normal_5y` are exported by `cropyield export` (meta.definitions.normal_5y):
+// mean PSA yield of the same unit, crop and quarter over the previous 5 years, null
+// with fewer than 3 of those years. The wording below mirrors that definition.
+export const NO_NORMAL_LABEL = 'n/a';
+export const NO_NORMAL_REASON = 'fewer than 3 of the last 5 years reported for this area';
+
+/** "Q4" -> "the last 5 years' Q4 average"; no quarter -> "the last 5 years' average". */
+export function last5Phrase(quarter) {
+  const p = parseQuarter(quarter);
+  return p ? `the last 5 years' Q${p.q} average` : 'the last 5 years\' average';
+}
+
+/** pct 6.4, "2026Q4" -> "6% above the last 5 years' Q4 average". Missing -> null. */
+export function vsLast5Words(pct, quarter) {
+  return pctWords(pct, '', { normalWord: last5Phrase(quarter) });
+}
+
+/** Short list/label form: "+6% vs last 5 years", or "n/a: fewer than 3 of …". */
+export function vsLast5Short(pct, naNote = null) {
+  if (isNum(pct)) return `${formatPct(pct)} vs last 5 years`;
+  return `${NO_NORMAL_LABEL}: ${NO_NORMAL_REASON}${naNote ? ` (${naNote})` : ''}`;
 }
 
 // ---------------------------------------------------------------- quarters
@@ -118,7 +143,7 @@ export function availableQuarters(predictions, forecast, crop) {
  * A unit is drawn only if it has a row for that quarter AND a feature whose
  * first..last range contains the quarter. Rows without a matching feature are
  * returned in `missingGeometry` so the caller can report them.
- * `pct` is the exported "% vs historical normal" (never computed here).
+ * `pct` is the exported "% vs the last 5 years' average" (never computed here).
  */
 export function rowsForQuarter({ predictions, forecast, features, crop, quarter }) {
   const featureByUnit = new Map(
@@ -144,7 +169,8 @@ export function rowsForQuarter({ predictions, forecast, features, crop, quarter 
         lo: isNum(r.lo) ? r.lo : null,
         hi: isNum(r.hi) ? r.hi : null,
         actual: null,
-        normal: isNum(r.normal) ? r.normal : null,
+        normal5y: isNum(r.normal_5y) ? r.normal_5y : null,
+        normal5yYears: isNum(r.normal_5y_n_years) ? r.normal_5y_n_years : null,
         pct: isNum(r.pct) ? r.pct : null,
         flags: r.flags ?? [],
         row: r,
@@ -162,7 +188,8 @@ export function rowsForQuarter({ predictions, forecast, features, crop, quarter 
           lo: isNum(r.lo) ? r.lo : null,
           hi: isNum(r.hi) ? r.hi : null,
           actual: isNum(r.actual) ? r.actual : null,
-          normal: isNum(r.normal) ? r.normal : null,
+          normal5y: isNum(r.normal_5y) ? r.normal_5y : null,
+          normal5yYears: null, // not exported for history rows
           pct: isNum(r.pct) ? r.pct : null,
           flags: r.flags ?? [],
           row: r,
@@ -176,14 +203,16 @@ export function rowsForQuarter({ predictions, forecast, features, crop, quarter 
 
 // ---------------------------------------------------------------- colour scale
 
-// ColorBrewer RdYlBu, 11 classes, reversed so that blue = above normal and
-// red = below normal. Colour-blind safe (ColorBrewer). Source: colorbrewer2.org.
+// ColorBrewer RdYlBu, 11 classes, reversed so that blue = above the last 5 years'
+// average and red = below it. Colour-blind safe (ColorBrewer). Source: colorbrewer2.org.
 export const RDYLBU_11 = [
   '#a50026', '#d73027', '#f46d43', '#fdae61', '#fee090', '#ffffbf',
   '#e0f3f8', '#abd9e9', '#74add1', '#4575b4', '#313695',
 ];
 export const NO_DATA_COLOR = '#bdbdbd';
-export const PCT_CLAMP = 25;
+// ±15% keeps 95% of 2012+ rows (100% of palay) unsaturated, whereas ±10% would
+// saturate about 23% of corn rows and hide the difference between moderate and extreme quarters.
+export const PCT_CLAMP = 15;
 
 function hexToRgb(hex) {
   const h = hex.replace('#', '');
@@ -194,7 +223,7 @@ function rgbToHex(rgb) {
 }
 
 /**
- * Diverging colour for a % difference from normal, centred at 0 and clamped at
+ * Diverging colour for a % difference from the last 5 years' average, centred at 0, clamped at
  * ±clamp. Linear interpolation between the RdYlBu stops. Missing -> NO_DATA_COLOR.
  */
 export function colorForPct(pct, clamp = PCT_CLAMP, stops = RDYLBU_11) {
@@ -228,15 +257,21 @@ export function textColorOn(bg) {
   return contrastRatio(bg, '#000000') >= contrastRatio(bg, '#ffffff') ? '#000000' : '#ffffff';
 }
 
-/** CSS linear-gradient for the legend bar (left = below normal). */
+/** CSS linear-gradient for the legend bar (left = below the last 5 years' average). */
 export function legendGradient(stops = RDYLBU_11) {
   const n = stops.length - 1;
   const parts = stops.map((c, i) => `${c} ${((i / n) * 100).toFixed(1)}%`);
   return `linear-gradient(to right, ${parts.join(', ')})`;
 }
 
-/** Legend tick labels from -clamp to +clamp, e.g. ["≤−25%", "−10%", "0%", "+10%", "≥+25%"]. */
-export function legendTicks(clamp = PCT_CLAMP, values = [-clamp, -10, 0, 10, clamp]) {
+/**
+ * Legend tick labels from -clamp to +clamp in thirds, evenly spaced to match the bar,
+ * e.g. clamp 15 -> ["≤−15%", "−10%", "−5%", "0%", "+5%", "+10%", "≥+15%"].
+ */
+export function legendTicks(
+  clamp = PCT_CLAMP,
+  values = [-3, -2, -1, 0, 1, 2, 3].map((k) => Math.round((k * clamp) / 3)),
+) {
   return values.map((v) => {
     const label = formatPct(v);
     if (v <= -clamp) return { value: v, label: `\u2264${label}` };
@@ -285,4 +320,31 @@ export function resolveState(requested, { defaultCrop, quartersFor, unitsFor }) 
   const units = quarter ? unitsFor(crop, quarter) : [];
   const unit = units.includes(requested.unit) ? requested.unit : null;
   return { crop, quarter, unit };
+}
+
+// ---------------------------------------------------------------- history / vintage
+
+// Fallbacks only; the page passes meta.json `labels` (written by `cropyield export`).
+export const DEFAULT_LABELS = {
+  forecast_history_through: 'forecast uses PSA history through',
+  data_vintage: 'latest PSA quarter loaded',
+};
+
+const capFirst = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/**
+ * "Forecast uses PSA history through Q4 2025 (same rule as the back-test); latest PSA
+ * quarter loaded: Q3 2026." Built from forecast.json `history_through` and
+ * `data_vintage` plus meta.json `labels`. `dataVintage` may be a list (joined); either
+ * part is left out when missing. Returns '' when both are missing.
+ */
+export function historyVintageSentence({ historyThrough = null, dataVintage = null, labels = null } = {}) {
+  const lab = { ...DEFAULT_LABELS, ...(labels ?? {}) };
+  const vint = [...new Set([].concat(dataVintage ?? []).filter(Boolean))].map(quarterLabel).join(', ');
+  const parts = [];
+  if (historyThrough) {
+    parts.push(`${capFirst(lab.forecast_history_through)} ${quarterLabel(historyThrough)} (same rule as the back-test)`);
+  }
+  if (vint) parts.push(`${parts.length ? lab.data_vintage : capFirst(lab.data_vintage)}: ${vint}`);
+  return parts.length ? `${parts.join('; ')}.` : '';
 }

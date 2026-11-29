@@ -155,6 +155,14 @@ def select(config_dir: Optional[str] = typer.Option(None, help=CONFIG_HELP)) -> 
 
 
 @app.command()
+def predictions(config_dir: Optional[str] = typer.Option(None, help=CONFIG_HELP)) -> None:
+    """Rebuild data/processed/predictions.parquet and models/<crop>.joblib from the
+    frozen recipes (no model selection; selection.csv and experiments.csv untouched)."""
+    from cropyield.models import select as mod
+    mod.predictions_main(_argv(config_dir=config_dir))
+
+
+@app.command()
 def forecast(
     quarter: str = typer.Option(..., help="target quarter, YYYYQn (e.g. 2026Q4)"),
     backfill: bool = typer.Option(

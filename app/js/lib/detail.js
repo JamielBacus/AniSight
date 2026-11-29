@@ -3,7 +3,7 @@
 // number comes from app/data/*.json (nothing is modelled here).
 import {
   isNum, formatNumber, formatYield, formatRange, pctWords, quarterKey, quarterLabel,
-  quarterIndex, parseQuarter,
+  quarterIndex, parseQuarter, vsLast5Words, NO_NORMAL_LABEL, NO_NORMAL_REASON,
 } from './format.js';
 
 const MINUS = '\u2212';
@@ -100,6 +100,7 @@ export function chartTableRows(rows, { forecastQuarter = null, forecastRow = nul
       b0: formatYield(r.b0, { unit: false }),
       b2: formatYield(r.b2, { unit: false }),
       outlier: Boolean(r.flags?.includes('outlier')),
+      preliminary: Boolean(r.flags?.includes('preliminary')),
     }))
     .sort((a, b) => quarterIndex(b.quarter) - quarterIndex(a.quarter));
   if (forecastRow && forecastQuarter) {
@@ -113,6 +114,7 @@ export function chartTableRows(rows, { forecastQuarter = null, forecastRow = nul
       b0: formatYield(forecastRow.b0, { unit: false }),
       b2: formatYield(forecastRow.b2, { unit: false }),
       outlier: false,
+      preliminary: false,
     });
   }
   return out;
@@ -140,6 +142,9 @@ const FLAG_TEXT = {
   no_area_forecast: 'Newly regrouped unit with no area history: no area or production forecast.',
   area_unit_mean: 'No harvested area for the same quarter last year; this unit\'s average area was used.',
   outlier: 'The PSA figure for this quarter was flagged as an outlier in our data checks.',
+  // meta.definitions.flags.preliminary is longer and speaks about "this flag"; the
+  // panel shows the reader-facing version.
+  preliminary: 'Preliminary PSA figure: PSA may revise these figures in later releases.',
 };
 
 /**
@@ -197,26 +202,34 @@ export function conditionsLines(cond) {
   } else {
     lines.push({ label: 'Rainfall', text: 'Rainfall: not yet available for this quarter' });
   }
-  const ndvi = indexAnomWords(c.ndvi_anom, 'Greenness (NDVI)');
-  lines.push({ label: 'NDVI', text: ndvi ?? 'Greenness (NDVI): no data' });
-  const evi = indexAnomWords(c.evi_anom, 'Greenness (EVI)');
-  lines.push({ label: 'EVI', text: evi ?? 'Greenness (EVI): no data' });
   if (c.partial_window) {
+    // A partial window would compare part of a quarter's imagery with full-quarter
+    // history, so the NDVI/EVI anomalies are withheld until the quarter ends.
+    lines.push({ label: 'Greenness', text: GREENNESS_PENDING });
     const through = formatDate(c.data_through);
     const span = c.window_start && c.window_end
       ? ` of the ${formatDate(c.window_start)}${EN_DASH}${formatDate(c.window_end)} growing window`
       : ' of the growing window';
-    notes.push(`Partial window: satellite imagery covers data through ${through ?? 'an earlier date'}${span}, so these values may change.`);
+    notes.push(`Partial window: satellite imagery so far covers data through ${through ?? 'an earlier date'}${span}.`);
+  } else {
+    const ndvi = indexAnomWords(c.ndvi_anom, 'Greenness (NDVI)');
+    lines.push({ label: 'NDVI', text: ndvi ?? 'Greenness (NDVI): no data' });
+    const evi = indexAnomWords(c.evi_anom, 'Greenness (EVI)');
+    lines.push({ label: 'EVI', text: evi ?? 'Greenness (EVI): no data' });
   }
   return { lines, notes };
 }
+
+export const GREENNESS_PENDING = 'Greenness: available after the quarter ends '
+  + '(this quarter\'s imagery so far would be compared with full-quarter history)';
 
 /** Short flag line for a partial satellite window (the full sentence is in the conditions card). */
 export function partialWindowFlag(cond) {
   if (!cond?.partial_window) return null;
   const through = formatDate(cond.data_through);
-  return `Partial window: satellite context uses imagery through ${through ?? 'an earlier date'} only `
-    + '(see "Conditions vs normal"). The forecast itself does not use it.';
+  return `Partial window: satellite imagery runs only through ${through ?? 'an earlier date'}, `
+    + 'so greenness is shown after the quarter ends (see "Conditions vs normal"). '
+    + 'The forecast itself does not use it.';
 }
 
 // ---------------------------------------------------------------- regroupings
@@ -249,6 +262,30 @@ export function regroupNotes(unit, features) {
   return notes;
 }
 
+/**
+ * Regrouping reason for a missing 5-year normal, from units.geojson properties:
+ * "PSA reported it as part of Davao del Sur+Davao City in 2021–2025", or null.
+ * Only when `pct` is missing, the unit is a single unit, and a combined unit that
+ * contains it overlaps the 5-year window (years Y-5..Y-1 of `quarter`). Several
+ * overlapping combined units are joined with "and".
+ */
+export function noNormalRegroupNote({ unit, quarter, pct, features }) {
+  if (isNum(pct)) return null;
+  const p = parseQuarter(quarter);
+  if (!p) return null;
+  const props = (features ?? []).map((f) => f.properties ?? f);
+  const self = props.find((x) => x.unit === unit);
+  if ((self?.members?.length ?? 0) > 1) return null;
+  const [w0, w1] = [p.y - 5, p.y - 1];
+  const parts = props
+    .filter((x) => x.unit !== unit && (x.members?.length ?? 0) > 1 && x.members.includes(unit))
+    .map((x) => ({ unit: x.unit, a: parseQuarter(x.first)?.y, b: parseQuarter(x.last)?.y }))
+    .filter((x) => isNum(x.a) && isNum(x.b) && x.a <= w1 && x.b >= w0)
+    .sort((x, y) => x.a - y.a)
+    .map((x) => `${x.unit} in ${x.a === x.b ? x.a : `${x.a}${EN_DASH}${x.b}`}`);
+  return parts.length ? `PSA reported it as part of ${parts.join(' and as part of ')}` : null;
+}
+
 function listJoin(xs) {
   if (xs.length <= 1) return xs.join('');
   return `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
@@ -258,12 +295,12 @@ function listJoin(xs) {
 
 /**
  * Text for the latest-forecast card. Returns null when there is no forecast row.
- * `note` is forecast.json's `area_note`.
+ * `note` is forecast.json's `area_note`; `rangeNote` its `production_range_note`;
+ * `coverage` the text from productionCoverageText().
  */
-export function forecastCard(row, { quarter, note }) {
+export function forecastCard(row, { quarter, note, rangeNote = null, coverage = null, regroupNote = null }) {
   if (!row) return null;
   const yieldText = `${formatYield(row.yield)} (80% range ${formatRange(row.lo, row.hi)})`;
-  const vsNormal = pctWords(row.pct, '', { normalWord: `the usual ${quarterLabel(quarter).split(' ')[0]}` });
   const lastYear = quarterLabel(sameQuarterLastYear(quarter));
   let area;
   let production;
@@ -274,8 +311,9 @@ export function forecastCard(row, { quarter, note }) {
     area = `${formatNumber(row.area_ha)} ha (${source}; not a forecast of planted area)`;
     production = isNum(row.production_mt)
       ? `${formatNumber(row.production_mt)} t`
-        + (isNum(row.production_lo_mt) && isNum(row.production_hi_mt)
-          ? ` (80% range ${formatNumber(row.production_lo_mt)}${EN_DASH}${formatNumber(row.production_hi_mt)} t)`
+        + (isNum(row.production_lo_yield_only_mt) && isNum(row.production_hi_yield_only_mt)
+          ? ` (${formatNumber(row.production_lo_yield_only_mt)}${EN_DASH}`
+            + `${formatNumber(row.production_hi_yield_only_mt)} t: ${productionRangeLabel(rangeNote)})`
           : '')
       : 'no production forecast';
   } else {
@@ -286,12 +324,63 @@ export function forecastCard(row, { quarter, note }) {
     + `and "average + trend" (B2: ${formatYield(row.b2)}), both from PSA history.`;
   return {
     yieldText,
-    vsNormal: vsNormal ? `About ${vsNormal}.` : 'No usual yield yet (fewer than 3 years of history).',
+    vsNormal: vsLast5Sentence(row.pct, quarter, {
+      subject: 'Forecast', nYears: row.normal_5y_n_years, regroupNote,
+    }),
     area,
     production,
     note: note ?? null,
+    productionCoverage: isNum(row.area_ha) && isNum(row.production_lo_yield_only_mt) ? coverage : null,
     model,
   };
+}
+
+/**
+ * Label for the production range. forecast.json `production_range_note` is
+ * "range from yield uncertainty only; area held at last year's value"; shown as
+ * "range from yield uncertainty only (area held at last year's value)".
+ */
+export function productionRangeLabel(rangeNote) {
+  const s = String(rangeNote ?? '').trim();
+  if (!s) return 'range from yield uncertainty only';
+  const i = s.indexOf(';');
+  return i < 0 ? s : `${s.slice(0, i).trim()} (${s.slice(i + 1).trim()})`;
+}
+
+/**
+ * Back-test coverage of the production range for one crop: from findings.json
+ * `production_range_coverage.rows` when loaded, else meta.json
+ * `definitions.production_range` (whole text). Null when neither is available.
+ */
+export function productionCoverageText(crop, { findings = null, definitions = null } = {}) {
+  const r = (findings?.production_range_coverage?.rows ?? []).find((x) => x.crop === crop);
+  if (r && isNum(r.coverage)) {
+    const years = r.years ? `, ${r.years}` : '';
+    return `In the back-test this range held the PSA production in ${formatNumber(r.coverage * 100)}% `
+      + `of ${crop} quarters (n=${formatNumber(r.n)}${years}).`;
+  }
+  return definitions?.production_range ?? null;
+}
+
+/**
+ * Sentence comparing B3 with the last 5 years' average for the quarter (exported `pct`).
+ * nYears (forecast.json `normal_5y_n_years`) is mentioned when the window is incomplete.
+ *   (2.4, "2026Q4")              -> "Forecast about 2% above the last 5 years' Q4 average."
+ *   (null, "2026Q4", {nYears: 1}) -> "Compared with the last 5 years: n/a, fewer than 3 of the
+ *                                    last 5 years reported for this area (1 of 5 for Q4)."
+ */
+export function vsLast5Sentence(pct, quarter, { subject = 'Forecast', nYears = null, regroupNote = null } = {}) {
+  const p = parseQuarter(quarter);
+  const qName = p ? `Q${p.q}` : 'this quarter';
+  const words = vsLast5Words(pct, quarter);
+  if (words) {
+    const partial = isNum(nYears) && nYears < 5 ? ` (${nYears} of the 5 years reported)` : '';
+    const about = words.startsWith('about ') ? words : `about ${words}`; // 0% is already "about …"
+    return `${subject} ${about}${partial}.`;
+  }
+  const extra = [isNum(nYears) ? `${nYears} of 5 for ${qName}` : null, regroupNote].filter(Boolean);
+  const count = extra.length ? ` (${extra.join('; ')})` : '';
+  return `Compared with the last 5 years: ${NO_NORMAL_LABEL}, ${NO_NORMAL_REASON}${count}.`;
 }
 
 /** Back-test sentence for a historical quarter: actual vs B3 out-of-fold and its range. */
@@ -304,6 +393,7 @@ export function backtestSentence(row) {
       ? ' The actual fell inside the 80% range.'
       : ` The actual fell ${row.actual < row.lo ? 'below' : 'above'} the 80% range.`;
   }
-  return `PSA actual ${formatYield(row.actual)}. B3 back-test ${formatYield(row.pred)}${range}, `
+  const prelim = row.flags?.includes('preliminary') ? ' (preliminary; PSA may revise it)' : '';
+  return `PSA actual ${formatYield(row.actual)}${prelim}. B3 back-test ${formatYield(row.pred)}${range}, `
     + `made without that year's PSA data.${inside}`;
 }

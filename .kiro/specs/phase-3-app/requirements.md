@@ -36,9 +36,14 @@ publishes, so accuracy can be scored honestly later.
 
 Acceptance criteria:
 1. WHEN `cropyield forecast --quarter YYYYQn` runs THEN the system SHALL refit the frozen
-   B0/B2/B3 recipes on all PSA data released before the forecast date and predict yield,
-   80% interval, predicted area and predicted production for every current reporting unit
-   and crop.
+   B0/B2/B3 recipes and the area rule on PSA data through the end of the year before the
+   target year (target year Y: history years < Y, i.e. through (Y-1)Q4, logged as
+   `history_last_year`) and predict yield, 80% interval, predicted area and predicted
+   production for every current reporting unit and crop.
+   *Deviation (shipped):* the original wording was "on all PSA data released before the
+   forecast date". Quarters of year Y that are already published are not used, because
+   the Phase 2 back-test (which calibrated the 80% intervals) refits on years < Y; the app
+   shows `history_through` next to the latest PSA quarter loaded (`data_vintage`).
 2. WHEN a forecast is made THEN the system SHALL append it to `reports/forecasts.csv` with
    a UTC timestamp, git commit hash, the latest PSA quarter in the input (data vintage), and
    the B3, B0 and B2 predictions.
@@ -119,5 +124,5 @@ Acceptance criteria:
 3. Pure JavaScript helpers (formatting, colour scale, anomaly wording) SHALL have tests run
    with `node --test 'app/tests/*.test.mjs'`.
 4. Vercel SHALL serve the `app/` folder (Root Directory = `app`, no build command), and the
-   README SHALL include the quarterly update runbook: pipeline → `select` → `forecast` →
-   `export` → commit → push.
+   README SHALL include the quarterly update runbook: pipeline → `predictions` (frozen
+   recipes; `select` is not re-run) → `score` → `forecast` → `export` → commit → push.

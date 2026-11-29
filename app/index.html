@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,"><!-- no favicon yet; avoids a 404 in the console -->
   <title>AniSight: palay and corn yield early warning, Davao Region</title>
   <meta name="description" content="Early-warning monitor for palay (rice) and corn yields in the Davao Region, forecast from PSA history before official release.">
   <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
@@ -17,6 +18,14 @@
   <header class="site-header">
     <h1>AniSight</h1>
     <p class="tagline">Early-warning monitor for palay (rice) and corn yields in the Davao Region</p>
+    <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="index.html" aria-current="page">Map</a></li>
+        <li><a href="findings.html">Findings</a></li>
+        <li><a href="accuracy.html">Live accuracy</a></li>
+        <li><a href="about.html">About &amp; data</a></li>
+      </ul>
+    </nav>
   </header>
 
   <main>
@@ -36,7 +45,7 @@
     <p id="load-error" class="load-error" role="alert" hidden></p>
 
     <div class="map-wrap">
-      <div id="map" role="region" aria-label="Map of reporting areas coloured by forecast vs usual yield; the same values are listed below"></div>
+      <div id="map" role="region" aria-label="Map of reporting areas coloured by forecast vs the last 5 years' average; the same values are listed below"></div>
       <p id="tile-notice" class="tile-notice" hidden>Background map unavailable; showing area shapes only.</p>
     </div>
     <div id="legend" class="legend"></div>

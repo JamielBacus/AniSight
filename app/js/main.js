@@ -6,8 +6,9 @@ import { createMap } from './map.js';
 import { createPanel } from './panel.js';
 import {
   CROPS, CROP_LABELS, availableQuarters, rowsForQuarter, parseHash, buildHash, resolveState,
-  quarterLabel, formatPct, formatYield,
+  quarterLabel, formatYield, vsLast5Short, historyVintageSentence,
 } from './lib/format.js';
+import { noNormalRegroupNote } from './lib/detail.js';
 
 const DEFAULT_CROP = 'palay';
 
@@ -29,17 +30,20 @@ async function getJSON(path) {
 }
 
 async function loadData() {
-  const [meta, forecast, predictions, units] = await Promise.all([
+  const [meta, forecast, predictions, units, findings] = await Promise.all([
     getJSON('data/meta.json'),
     getJSON('data/forecast.json'),
     getJSON('data/predictions.json'),
     getJSON('data/units.geojson'),
+    // Optional: only the production-range back-test coverage is used here; the panel
+    // falls back to meta.definitions.production_range if this fails.
+    getJSON('data/findings.json').catch(() => null),
   ]);
-  return { meta, forecast, predictions, units };
+  return { meta, forecast, predictions, units, findings };
 }
 
 function main(data) {
-  const { meta, forecast, predictions, units } = data;
+  const { meta, forecast, predictions, units, findings } = data;
   const els = {
     crop: document.getElementById('crop'),
     quarter: document.getElementById('quarter'),
@@ -52,14 +56,22 @@ function main(data) {
   };
 
   const quartersFor = (crop) => availableQuarters(predictions, forecast, crop);
-  const rowsFor = (crop, quarter) => rowsForQuarter({
-    predictions, forecast, features: units.features, crop, quarter,
-  });
+  const rowsFor = (crop, quarter) => {
+    const res = rowsForQuarter({ predictions, forecast, features: units.features, crop, quarter });
+    for (const r of res.rows) {
+      r.naNote = noNormalRegroupNote({ unit: r.unit, quarter, pct: r.pct, features: units.features });
+    }
+    return res;
+  };
   const unitsFor = (crop, quarter) => rowsFor(crop, quarter).rows.map((r) => r.unit);
 
   els.vintage.textContent =
-    `Forecast for ${quarterLabel(forecast.target_quarter)} made with PSA data through `
-    + `${quarterLabel(meta.data_vintage)}. ${modelSentence(meta.model)}`;
+    `Forecast for ${quarterLabel(forecast.target_quarter)}. `
+    + `${historyVintageSentence({
+      historyThrough: forecast.history_through ?? meta.forecast_history_through,
+      dataVintage: forecast.data_vintage ?? meta.data_vintage,
+      labels: meta.labels,
+    })} ${modelSentence(meta.model)}`;
 
   for (const c of CROPS) els.crop.add(new Option(CROP_LABELS[c], c));
 
@@ -73,7 +85,7 @@ function main(data) {
   });
 
   createPanel(document.getElementById('panel'), {
-    meta, forecast, predictions, units,
+    meta, forecast, predictions, units, findings,
     onClose: () => go({ ...state, unit: null }, { user: true }),
   });
 
@@ -93,12 +105,13 @@ function main(data) {
       b.setAttribute('aria-pressed', String(r.unit === state.unit));
       b.setAttribute('aria-controls', 'panel');
       b.dataset.unit = r.unit;
-      const pct = r.pct === null ? 'no normal yet' : `${formatPct(r.pct)} vs usual`;
+      const pct = vsLast5Short(r.pct, r.naNote);
+      const prelim = r.flags.includes('preliminary') ? ' (preliminary)' : '';
       b.innerHTML = '<span class="unit-name"></span><span class="unit-val"></span>';
       b.querySelector('.unit-name').textContent = r.unit;
       b.querySelector('.unit-val').textContent = r.kind === 'forecast'
         ? `Forecast ${formatYield(r.value)} · ${pct}`
-        : `Back-test ${formatYield(r.value)} · ${pct} · PSA actual ${formatYield(r.actual)}`;
+        : `Back-test ${formatYield(r.value)} · ${pct} · PSA actual ${formatYield(r.actual)}${prelim}`;
       b.addEventListener('click', () => go({ ...state, unit: r.unit === state.unit ? null : r.unit }, { user: true }));
       li.append(b);
       return li;
@@ -139,10 +152,10 @@ function main(data) {
       }
       const isForecast = state.quarter === forecast.target_quarter;
       els.kind.textContent = isForecast
-        ? `${CROP_LABELS[state.crop]}, ${quarterLabel(state.quarter)}: B3 forecast vs this area's usual yield for the quarter. PSA has not published this quarter yet.`
-        : `${CROP_LABELS[state.crop]}, ${quarterLabel(state.quarter)}: B3 back-test forecast (made without this year's PSA data) vs usual yield. PSA actual shown on hover and in the list.`;
+        ? `${CROP_LABELS[state.crop]}, ${quarterLabel(state.quarter)}: B3 forecast vs the last 5 years' average for this quarter. PSA has not published this quarter yet.`
+        : `${CROP_LABELS[state.crop]}, ${quarterLabel(state.quarter)}: B3 back-test forecast (made without this year's PSA data) vs the last 5 years' average. PSA actual shown on hover and in the list.`;
       const title = document.getElementById('legend-title');
-      if (title) title.textContent = isForecast ? 'B3 forecast vs usual yield' : 'B3 back-test vs usual yield';
+      if (title) title.textContent = isForecast ? 'B3 forecast vs the last 5 years\' average' : 'B3 back-test vs the last 5 years\' average';
       mapApi.render(current.rows, { quarter: state.quarter, selectedUnit: state.unit });
     } else {
       mapApi.setSelected(state.unit);

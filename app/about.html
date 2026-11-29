@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,"><!-- no favicon yet; avoids a 404 in the console -->
+  <title>About and data sources | AniSight</title>
+  <meta name="description" content="How AniSight's forecast works, and the data sources and licences behind it.">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/pages.js"></script>
+</head>
+<body data-page="about">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header">
+    <p class="brand"><a href="index.html">AniSight</a></p>
+    <p class="tagline">Early-warning monitor for palay (rice) and corn yields in the Davao Region</p>
+    <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="index.html">Map</a></li>
+        <li><a href="findings.html">Findings</a></li>
+        <li><a href="accuracy.html">Live accuracy</a></li>
+        <li><a href="about.html" aria-current="page">About &amp; data</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main>
+    <h1>About AniSight and its data</h1>
+    <p>AniSight estimates province-level palay (rice) and corn yield in the Davao Region for
+      the latest quarter, before the Philippine Statistics Authority (PSA) publishes its
+      figures. It is an early-warning aid, not an official statistic.</p>
+    <div id="content" class="page-content" tabindex="-1" aria-busy="true">
+      <p>Loading sources…</p>
+    </div>
+    <section aria-labelledby="software-title">
+      <h2 id="software-title">Software</h2>
+      <ul>
+        <li><a href="https://leafletjs.com/" rel="noopener">Leaflet</a> 1.9.4, BSD 2-Clause
+          licence (<a href="vendor/leaflet-1.9.4/LICENSE">licence text</a>).</li>
+        <li><a href="https://www.chartjs.org/" rel="noopener">Chart.js</a> 4.6.2, MIT licence
+          (<a href="vendor/chart.js-4.6.2/LICENSE.md">licence text</a>).</li>
+      </ul>
+    </section>
+    <section aria-labelledby="code-title">
+      <h2 id="code-title">Code and contact</h2>
+      <p>The pipeline, model and this site are in the
+        <a href="https://github.com/JamielBacus/AniSight" rel="noopener">AniSight repository on GitHub</a>.
+        Questions and corrections: open an issue there.</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <p id="vintage"></p>
+    <p>Sources and definitions are read from <code>data/meta.json</code>, written by
+      <code>cropyield export</code>.</p>
+  </footer>
+</body>
+</html>

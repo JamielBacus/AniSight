@@ -1,4 +1,4 @@
-// Run with: node --test app/tests
+// Run with: node --test 'app/tests/*.test.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -6,7 +6,7 @@ import {
   parseQuarter, quarterKey, quarterLabel, quarterIndex, quarterInRange,
   availableQuarters, rowsForQuarter,
   colorForPct, NO_DATA_COLOR, RDYLBU_11, contrastRatio, textColorOn,
-  legendGradient, legendTicks,
+  legendGradient, legendTicks, PCT_CLAMP, vsLast5Words, vsLast5Short, last5Phrase,
   parseHash, buildHash, resolveState,
 } from '../js/lib/format.js';
 
@@ -62,12 +62,12 @@ const features = [
   feat('A+B', '2012Q1', '2018Q4'),
 ];
 const row = (y, q, extra = {}) => ({
-  y, q, actual: 2, pred: 2.1, lo: 1.8, hi: 2.4, b0: 2, b2: 2.2, normal: 2, pct: 5, flags: [], ...extra,
+  y, q, actual: 2, pred: 2.1, lo: 1.8, hi: 2.4, b0: 2, b2: 2.2, normal_5y: 2, pct: 5, flags: [], ...extra,
 });
 const predictions = {
   corn: {
     A: [row(2018, 4), row(2019, 1, { pct: -3 })],
-    B: [row(2019, 1, { pct: null, normal: null })],
+    B: [row(2019, 1, { pct: null, normal_5y: null })],
     'A+B': [row(2018, 4, { flags: ['combined_unit'] })],
     C: [row(2019, 1)], // no geometry
   },
@@ -75,7 +75,7 @@ const predictions = {
 };
 const forecast = {
   target_quarter: '2019Q2',
-  forecasts: { corn: { A: { yield: 2.5, lo: 2.1, hi: 2.9, normal: 2, pct: 25, flags: [] } }, palay: {} },
+  forecasts: { corn: { A: { yield: 2.5, lo: 2.1, hi: 2.9, normal_5y: 2, normal_5y_n_years: 4, pct: 25, flags: [] } }, palay: {} },
 };
 
 test('availableQuarters is newest first and includes the forecast quarter', () => {
@@ -93,6 +93,8 @@ test('rowsForQuarter: combined unit before the split, split units after', () => 
   const r2019 = rowsForQuarter({ predictions, forecast, features, crop: 'corn', quarter: '2019Q1' });
   assert.deepEqual(r2019.rows.map((r) => r.unit), ['A', 'B']);
   assert.equal(r2019.rows[1].pct, null);
+  assert.equal(r2019.rows[1].normal5y, null);
+  assert.equal(r2019.rows[0].normal5y, 2);
   assert.deepEqual(r2019.missingGeometry, ['C']);
 });
 
@@ -103,12 +105,27 @@ test('rowsForQuarter: forecast quarter uses forecast.json', () => {
   assert.equal(r.rows[0].value, 2.5);
   assert.equal(r.rows[0].actual, null);
   assert.equal(r.rows[0].pct, 25);
+  assert.equal(r.rows[0].normal5y, 2);
+  assert.equal(r.rows[0].normal5yYears, 4);
 });
 
-test('colorForPct: centred, clamped, missing', () => {
+test('vs last 5 years wording and the no-data reason', () => {
+  assert.equal(last5Phrase('2026Q4'), "the last 5 years' Q4 average");
+  assert.equal(vsLast5Words(6.2, '2026Q4'), "6% above the last 5 years' Q4 average");
+  assert.equal(vsLast5Words(-2.9, '2026Q4'), "3% below the last 5 years' Q4 average");
+  assert.equal(vsLast5Words(null, '2026Q4'), null);
+  assert.equal(vsLast5Short(1.3), '+1% vs last 5 years');
+  assert.equal(vsLast5Short(null), 'n/a: fewer than 3 of the last 5 years reported for this area');
+});
+
+test('colorForPct: centred, clamped at ±15%, missing', () => {
+  assert.equal(PCT_CLAMP, 15);
   assert.equal(colorForPct(0), '#ffffbf');
-  assert.equal(colorForPct(-25), RDYLBU_11[0]);
-  assert.equal(colorForPct(25), RDYLBU_11[10]);
+  assert.equal(colorForPct(-15), RDYLBU_11[0]);
+  assert.equal(colorForPct(15), RDYLBU_11[10]);
+  assert.equal(colorForPct(-20.7), RDYLBU_11[0]);
+  assert.equal(colorForPct(31.8), RDYLBU_11[10]);
+  assert.notEqual(colorForPct(14), RDYLBU_11[10]); // still graded inside the clamp
   assert.equal(colorForPct(-80), RDYLBU_11[0]);
   assert.equal(colorForPct(80), RDYLBU_11[10]);
   assert.equal(colorForPct(null), NO_DATA_COLOR);
@@ -130,9 +147,10 @@ test('text colour keeps WCAG AA contrast on every scale colour', () => {
 test('legend helpers', () => {
   assert.match(legendGradient(), /^linear-gradient\(to right, #a50026 0\.0%, .* #313695 100\.0%\)$/);
   const ticks = legendTicks();
-  assert.equal(ticks[0].label, '\u2264\u221225%');
-  assert.equal(ticks[2].label, '0%');
-  assert.equal(ticks[4].label, '\u2265+25%');
+  assert.deepEqual(ticks.map((t) => t.value), [-15, -10, -5, 0, 5, 10, 15]);
+  assert.equal(ticks[0].label, '\u2264\u221215%');
+  assert.equal(ticks[3].label, '0%');
+  assert.equal(ticks[6].label, '\u2265+15%');
 });
 
 test('hash round-trip and validation', () => {
@@ -159,4 +177,16 @@ test('resolveState falls back to defaults', () => {
     { crop: 'corn', quarter: '2026Q3', unit: null });
   assert.deepEqual(resolveState({ crop: 'corn', quarter: '1999Q1', unit: 'B' }, ctx),
     { crop: 'corn', quarter: '2026Q4', unit: 'B' });
+});
+
+test('historyVintageSentence: built from history_through, data_vintage and labels', async () => {
+  const { historyVintageSentence } = await import('../js/lib/format.js');
+  const labels = { forecast_history_through: 'forecast uses PSA history through', data_vintage: 'latest PSA quarter loaded' };
+  assert.equal(historyVintageSentence({ historyThrough: '2025Q4', dataVintage: '2026Q3', labels }),
+    'Forecast uses PSA history through Q4 2025 (same rule as the back-test); latest PSA quarter loaded: Q3 2026.');
+  assert.equal(historyVintageSentence({ historyThrough: '2019Q4', dataVintage: ['2020Q2', '2020Q2', '2020Q3'],
+    labels: { forecast_history_through: 'fit on', data_vintage: 'loaded' } }),
+  'Fit on Q4 2019 (same rule as the back-test); loaded: Q2 2020, Q3 2020.');
+  assert.equal(historyVintageSentence({ dataVintage: '2026Q3', labels }), 'Latest PSA quarter loaded: Q3 2026.');
+  assert.equal(historyVintageSentence({}), '');
 });

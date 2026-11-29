@@ -2,10 +2,11 @@
 // normal (context only), flags/regrouping notes and a Chart.js history chart with a
 // data-table alternative. Listens for `anisight:select-unit` on document.
 // Chart.js is loaded as a classic script (window.Chart) from app/vendor/.
-import { CROP_LABELS, quarterLabel, parseQuarter } from './lib/format.js';
+import { CROP_LABELS, quarterLabel, parseQuarter, historyVintageSentence } from './lib/format.js';
 import {
   buildChartSeries, chartTableRows, chartSummary, flagMessages, forecastFlags,
   conditionsLines, regroupNotes, forecastCard, backtestSentence, partialWindowFlag,
+  vsLast5Sentence, productionCoverageText, noNormalRegroupNote,
 } from './lib/detail.js';
 
 // Okabe-Ito palette (colour-blind safe); every series also differs by line/point style.
@@ -36,12 +37,13 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-export function createPanel(el, { meta, forecast, predictions, units, onClose }) {
+export function createPanel(el, { meta, forecast, predictions, units, findings = null, onClose }) {
   const features = units.features;
   const definitions = meta?.definitions ?? {};
   const toggles = { b0: false, b2: false }; // B0/B2 off by default, kept across units
   let chart = null;
   let openUnit = null; // unit shown, or null when closed
+  let openCrop = null;
   let opener = null; // element focused when the panel opened
 
   el.setAttribute('aria-labelledby', 'panel-title');
@@ -96,6 +98,7 @@ export function createPanel(el, { meta, forecast, predictions, units, onClose })
   function render({ crop, quarter, unit, row }) {
     if (chart) { chart.destroy(); chart = null; }
     openUnit = unit;
+    openCrop = crop;
     const cropLabel = CROP_LABELS[crop] ?? crop;
     const fq = forecast.target_quarter;
     const fRow = forecast.forecasts?.[crop]?.[unit] ?? null;
@@ -125,7 +128,13 @@ export function createPanel(el, { meta, forecast, predictions, units, onClose })
   function forecastSection(fRow, fq, feature) {
     const sec = h('section', { class: 'card', 'aria-labelledby': 'fc-title' },
       h('h3', { id: 'fc-title' }, `Latest forecast: ${quarterLabel(fq)}`));
-    const card = forecastCard(fRow, { quarter: fq, note: forecast.area_note });
+    const card = forecastCard(fRow, {
+      quarter: fq,
+      note: forecast.area_note,
+      rangeNote: forecast.production_range_note,
+      coverage: productionCoverageText(openCrop, { findings, definitions }),
+      regroupNote: noNormalRegroupNote({ unit: openUnit, quarter: fq, pct: fRow?.pct, features }),
+    });
     if (!card) {
       const last = feature?.properties?.last;
       sec.append(h('p', {}, last
@@ -140,8 +149,16 @@ export function createPanel(el, { meta, forecast, predictions, units, onClose })
         h('dt', {}, 'Harvested area'), h('dd', {}, card.area),
         h('dt', {}, 'Predicted production'), h('dd', {}, card.production)),
       card.note ? h('p', { class: 'note' }, `Production ${card.note}.`) : null,
+      card.productionCoverage ? h('p', { class: 'note' }, card.productionCoverage) : null,
       h('p', { class: 'note' }, card.model),
-      h('p', { class: 'note' }, `PSA has not published ${quarterLabel(fq)} yet. Forecast made with PSA data through ${quarterLabel(fRow.data_vintage ?? forecast.data_vintage)}.`),
+      h('p', { class: 'note' }, `PSA has not published ${quarterLabel(fq)} yet. ${historyVintageSentence({
+        historyThrough: fRow.history_through ?? forecast.history_through,
+        dataVintage: fRow.data_vintage ?? forecast.data_vintage,
+        labels: meta?.labels,
+      })}`),
+      forecast.history_note ? h('details', {},
+        h('summary', {}, 'Why this history?'),
+        h('p', { class: 'note' }, forecast.history_note)) : null,
     );
     return sec;
   }
@@ -149,7 +166,11 @@ export function createPanel(el, { meta, forecast, predictions, units, onClose })
   function backtestSection(row, quarter) {
     return h('section', { class: 'card', 'aria-labelledby': 'bt-title' },
       h('h3', { id: 'bt-title' }, `Selected quarter: ${quarterLabel(quarter)}`),
-      h('p', {}, backtestSentence(row) ?? 'No data for this quarter.'));
+      h('p', {}, backtestSentence(row) ?? 'No data for this quarter.'),
+      row ? h('p', {}, vsLast5Sentence(row.pct, quarter, {
+        subject: 'B3 back-test',
+        regroupNote: noNormalRegroupNote({ unit: openUnit, quarter, pct: row.pct, features }),
+      })) : null);
   }
 
   function conditionsSection(cond, quarter) {
@@ -229,7 +250,7 @@ export function createPanel(el, { meta, forecast, predictions, units, onClose })
             h('thead', {}, h('tr', {},
               ['Quarter', 'PSA actual', 'B3', 'B3 80% range', 'B0', 'B2'].map((t) => h('th', { scope: 'col' }, t)))),
             h('tbody', {}, rows.map((r) => h('tr', { class: r.kind === 'forecast' ? 'is-forecast' : null },
-              h('th', { scope: 'row' }, r.label, r.outlier ? ' (outlier)' : ''),
+              h('th', { scope: 'row' }, r.label, r.outlier ? ' (outlier)' : '', r.preliminary ? ' (preliminary)' : ''),
               h('td', {}, r.actual), h('td', {}, r.b3), h('td', {}, r.range),
               h('td', {}, r.b0), h('td', {}, r.b2))))))));
     return sec;

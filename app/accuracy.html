@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,"><!-- no favicon yet; avoids a 404 in the console -->
+  <title>Live accuracy | AniSight</title>
+  <meta name="description" content="Each AniSight forecast is logged before PSA publishes and scored against the PSA figures when they appear.">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/pages.js"></script>
+</head>
+<body data-page="accuracy">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header">
+    <p class="brand"><a href="index.html">AniSight</a></p>
+    <p class="tagline">Early-warning monitor for palay (rice) and corn yields in the Davao Region</p>
+    <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="index.html">Map</a></li>
+        <li><a href="findings.html">Findings</a></li>
+        <li><a href="accuracy.html" aria-current="page">Live accuracy</a></li>
+        <li><a href="about.html">About &amp; data</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main>
+    <h1>Live accuracy</h1>
+    <div id="content" class="page-content" tabindex="-1" aria-busy="true">
+      <p>Loading live accuracy…</p>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <p id="vintage"></p>
+    <p>Read from <code>data/live_accuracy.json</code>, written by <code>cropyield export</code>
+      from <code>cropyield score</code> results.</p>
+  </footer>
+</body>
+</html>

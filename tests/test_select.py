@@ -506,3 +506,76 @@ def test_run_selection_writes_models_predictions_and_report(tmp_path):
     for name in ("mae_by_model.png", "residuals_by_year.png",
                  "observed_vs_predicted_corn.png"):
         assert (tmp_path / "reports" / "figures" / name).exists()
+
+
+# --- frozen rebuild (`cropyield predictions`) ---------------------------------------
+
+def _logged_selection(cfg, df):
+    for era in ("modis", "s2"):
+        b2 = cross_validate(MeanPlusTrend, df, era, eras=ERAS)
+        log_experiment(cfg, model="B2", era=era, oof=b2)
+        ridge = cross_validate(model_factory("AnomalyRidge:rain"), df, era, eras=ERAS)
+        log_experiment(cfg, model="AnomalyRidge:rain", era=era, oof=ridge, reference_oof=b2)
+    return run_selection(cfg, df)
+
+
+def test_rebuild_frozen_matches_selection_and_leaves_reports(tmp_path, monkeypatch):
+    import cropyield.models.select as sel
+    cfg = _cfg(tmp_path)
+    df = prepare_modeling_table(_features())
+    res = _logged_selection(cfg, df)
+    chosen = {c: lab for c, (lab, _) in res.selected.items()}
+    monkeypatch.setitem(sel.FROZEN_SELECTION, sel.RECIPE_VERSION, chosen)
+    before_pred = pd.read_parquet(tmp_path / "processed" / "predictions.parquet")
+    before_b = {c: joblib.load(tmp_path / "models" / f"{c}.joblib") for c in chosen}
+    reports = {p.name: p.read_bytes() for p in (tmp_path / "reports").glob("*.csv")}
+    assert {"experiments.csv", "selection.csv"} <= set(reports)
+
+    (tmp_path / "processed" / "predictions.parquet").unlink()
+    for c in chosen:
+        (tmp_path / "models" / f"{c}.joblib").unlink()
+    out = sel.rebuild_frozen(cfg, df)
+
+    after = pd.read_parquet(tmp_path / "processed" / "predictions.parquet")
+    pd.testing.assert_frame_equal(before_pred, after, check_exact=True)
+    pd.testing.assert_frame_equal(out.predictions, after, check_exact=True)
+    for c in chosen:
+        a, b = before_b[c], joblib.load(tmp_path / "models" / f"{c}.joblib")
+        for k in a:
+            if k in ("model", "b0_model", "b2_model", "created"):
+                continue
+            assert a[k] == b[k], k
+        assert type(a["model"]) is type(b["model"])
+    # selection.csv / experiments.csv untouched (bytes)
+    assert {p.name: p.read_bytes() for p in (tmp_path / "reports").glob("*.csv")} == reports
+
+
+def test_frozen_selection_is_b3_for_both_crops():
+    from cropyield.models.select import RECIPE_VERSION, frozen_selection
+    assert RECIPE_VERSION == "phase3-v1"
+    assert frozen_selection(["corn", "palay"]) == {"corn": "B3", "palay": "B3"}
+    with pytest.raises(ValueError):
+        frozen_selection(["wheat"])
+    with pytest.raises(ValueError):
+        frozen_selection(["corn"], version="phase9")
+
+
+def test_rebuild_frozen_without_selection_csv(tmp_path):
+    from cropyield.models.select import FROZEN_REASON, RECIPE_VERSION, rebuild_frozen
+    cfg = _cfg(tmp_path)
+    df = prepare_modeling_table(_features())
+    out = rebuild_frozen(cfg, df)  # fresh clone without reports/selection.csv
+    assert set(out.predictions["model"]) == {"B3"}
+    b = joblib.load(out.model_paths["corn"])
+    assert b["model_name"] == "B3" and b["recipe_version"] == RECIPE_VERSION
+    assert set(b["recipes"]) == {"model", "b0", "b2"} and b["area_recipe"]
+    assert b["selection_reason"] == FROZEN_REASON.format(version=RECIPE_VERSION)
+    assert not (tmp_path / "reports" / "experiments.csv").exists()
+    assert not (tmp_path / "reports" / "selection.csv").exists()
+
+
+def test_cli_lists_predictions():
+    from typer.testing import CliRunner
+    from cropyield.cli import app
+    res = CliRunner().invoke(app, ["predictions", "--help"])
+    assert res.exit_code == 0 and "frozen" in res.output

@@ -4,7 +4,8 @@
   --muted: #4d4d4d;
   --bg: #ffffff;
   --panel: #f4f6f8;
-  --line: #c9ced3;
+  --line: #c9ced3; /* decorative dividers only */
+  --control-line: #767676; /* borders of buttons and selects */
   --accent: #1f4e79;
   --focus: #b35900;
   --map-bg: #e9edf1; /* plain background when tiles do not load */
@@ -50,7 +51,7 @@ main { padding: .75rem 1rem 1rem; max-width: 1100px; margin: 0 auto; }
 select, button {
   font: inherit;
   min-height: 44px; /* touch target */
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line); /* ≥ 3:1 against the page (WCAG 1.4.11) */
   border-radius: 6px;
   background: #fff;
   color: var(--ink);
@@ -188,6 +189,55 @@ details summary { cursor: pointer; min-height: 44px; display: flex; align-items:
   margin: 0 auto;
 }
 
+/* Shared header nav (all pages) */
+.brand { margin: 0; font-size: 1.4rem; font-weight: 700; }
+.brand a { color: var(--accent); text-decoration: none; }
+.site-nav ul { list-style: none; margin: .5rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .25rem; }
+.site-nav a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 .6rem;
+  color: var(--accent); border: 1px solid transparent; border-radius: 6px;
+}
+.site-nav a[aria-current="page"] {
+  color: var(--ink); font-weight: 700; border-color: var(--ink);
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 2px;
+}
+/* Findings / accuracy / about pages */
+main > h1 { font-size: 1.35rem; margin: .25rem 0 .75rem; }
+.page-content:focus { outline: none; }
+.page-content section { margin: 1.25rem 0; }
+.page-content h2 { font-size: 1.15rem; margin: 0 0 .5rem; }
+.page-content h3 { font-size: 1rem; margin: .9rem 0 .4rem; }
+.page-content li { margin: .25rem 0; }
+.headline-statement { font-size: 1.1rem; }
+.callout {
+  border-left: 5px solid var(--focus); background: #fff7ef;
+  padding: .6rem .8rem; border-radius: 4px; margin: .75rem 0;
+}
+.callout h2, .callout h3 { margin-top: 0; }
+.page-content .table-scroll { max-height: none; overflow-y: visible; }
+.data-table { border-collapse: collapse; font-size: .85rem; width: 100%; background: #fff; }
+/* Caption sits above the scroll box so it wraps and stays in view on phones. */
+.table-block { margin: .5rem 0 1rem; }
+.table-caption { font-size: .85rem; color: var(--muted); margin: 0 0 .25rem; }
+.table-scroll:focus-visible { outline-offset: 0; }
+.data-table th, .data-table td { border: 1px solid var(--line); padding: .3rem .4rem; vertical-align: top; text-align: right; }
+.data-table th[scope="row"], .data-table thead th:first-child { text-align: left; }
+.data-table thead th { background: var(--panel); }
+.data-table tr.is-selected { background: #eef3f8; }
+.data-table tr.is-selected th { border-left: 4px solid var(--ink); }
+.data-table td.awaiting { font-style: italic; color: var(--muted); text-align: left; }
+.ci, .role { font-size: .78rem; color: var(--muted); white-space: nowrap; }
+.role { white-space: normal; }
+.tag { display: inline-block; font-size: .75rem; padding: 0 .35rem; border: 1px solid var(--ink); border-radius: 999px; }
+.tag-muted { border-color: var(--muted); color: var(--muted); font-weight: 400; }
+.fig { margin: 1rem 0; }
+.fig img { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
+.fig figcaption { font-size: .85rem; color: var(--muted); margin-top: .25rem; }
+.sources { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; }
+.source { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .7rem; background: var(--panel); }
+.source h3 { margin: 0 0 .3rem; font-size: 1rem; }
+code { font-size: .9em; overflow-wrap: anywhere; }
+main a { color: var(--accent); }
 @media (min-width: 760px) {
   .controls { grid-template-columns: auto 12rem auto 18rem; justify-content: start; }
   #map { height: 560px; }
@@ -195,6 +245,27 @@ details summary { cursor: pointer; min-height: 44px; display: flex; align-items:
   .panel { padding: 1rem 1.25rem; }
   .fc-list { grid-template-columns: 11rem 1fr; }
   .chart-box { height: 340px; }
+}
+/* Accuracy tables: one card per row on phones (cells carry data-label; the markup has
+   ARIA table roles so screen readers keep the table structure). */
+@media (max-width: 599px) {
+  .data-table-stack, .data-table-stack tbody, .data-table-stack tr,
+  .data-table-stack th, .data-table-stack td { display: block; width: 100%; }
+  .data-table-stack thead {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .data-table-stack tr {
+    border: 1px solid var(--line); border-radius: 6px; margin: 0 0 .5rem; overflow: hidden;
+  }
+  .data-table-stack th[scope="row"] { border: 0; background: var(--panel); text-align: left; }
+  .data-table-stack td {
+    border: 0; border-top: 1px solid var(--line); text-align: left;
+    display: grid; grid-template-columns: 7.5rem 1fr; gap: .5rem;
+  }
+  .data-table-stack td::before { content: attr(data-label); font-weight: 600; color: var(--ink); font-style: normal; }
+  .data-table-stack .ci { white-space: normal; }
+  .page-content .data-table-stack { background: none; }
 }
 @media (max-width: 400px) {
   .leaflet-container .leaflet-control-attribution { font-size: 10px; }

@@ -31,5 +31,5 @@ Rules:
   satellite greenness are "context, not used in the forecast".
 - Mobile first (375 px), colour-blind-safe palettes, colour never the only cue, keyboard
   accessible.
-- Keep pure helpers in `app/js/lib/` and test them with `node --test app/tests`.
+- Keep pure helpers in `app/js/lib/` and test them with `node --test 'app/tests/*.test.mjs'`.
 - Never deploy; give the user the Vercel dashboard steps instead.

@@ -1,10 +1,11 @@
-// Leaflet map: reporting-unit polygons coloured by B3 % vs historical normal,
+// Leaflet map: reporting-unit polygons coloured by B3 % vs the last 5 years' average,
 // a legend, and an optional basemap. Leaflet is loaded as a classic script
 // (window.L) from app/vendor/.
 import {
   colorForPct, textColorOn, legendGradient, legendTicks, NO_DATA_COLOR, PCT_CLAMP,
-  formatPct, formatYield, formatRange, pctWords, quarterLabel,
+  formatPct, formatYield, formatRange, vsLast5Words, quarterLabel, NO_NORMAL_LABEL, NO_NORMAL_REASON,
 } from './lib/format.js';
+import { mapAttributionHTML } from './lib/pages.js';
 
 const L = globalThis.L;
 
@@ -19,18 +20,20 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
 
-/** Short hover/focus text for one unit. */
+/** Short hover/focus text for one unit. `r.naNote` (from noNormalRegroupNote) explains a missing normal. */
 export function describeRow(r, quarter) {
-  const q = quarterLabel(quarter).split(' ')[0]; // "Q4"
   const lines = [`<strong>${escapeHtml(r.unit)}</strong>`];
   if (r.kind === 'forecast') {
     lines.push(`Forecast ${formatYield(r.value)} (likely ${formatRange(r.lo, r.hi, { unit: false })})`);
   } else {
     lines.push(`Back-test forecast ${formatYield(r.value)}`);
-    lines.push(`PSA actual ${formatYield(r.actual)}`);
+    lines.push(`PSA actual ${formatYield(r.actual)}${r.flags.includes('preliminary') ? ' (preliminary)' : ''}`);
   }
-  const words = pctWords(r.pct, '', { normalWord: `this unit's usual ${q}` });
-  lines.push(words ? `Forecast ${words}` : 'No historical normal yet (fewer than 3 years)');
+  const words = vsLast5Words(r.pct, quarter);
+  lines.push(words
+    ? `${r.kind === 'forecast' ? 'Forecast' : 'Back-test'} ${words}`
+    : `vs last 5 years: ${NO_NORMAL_LABEL}, ${NO_NORMAL_REASON}`
+      + (r.naNote ? ` (${escapeHtml(r.naNote)})` : ''));
   if (r.flags.includes('combined_unit')) lines.push('PSA reported these provinces together');
   return lines.join('<br>');
 }
@@ -48,11 +51,7 @@ export function createMap(el, { meta, onSelect, legendEl }) {
   const psa = bySource('PSA');
   if (psa) map.attributionControl.addAttribution(escapeHtml(psa.attribution));
   const gb = bySource('geoBoundaries');
-  if (gb) {
-    map.attributionControl.addAttribution(
-      `Boundaries: <a href="${escapeHtml(gb.url)}">geoBoundaries</a> (${escapeHtml(gb.licence.split(' (')[0])})`,
-    );
-  }
+  if (gb) map.attributionControl.addAttribution(mapAttributionHTML(gb));
 
   // Basemap is optional: polygons sit on a plain background if tiles fail.
   const tiles = L.tileLayer(TILE_URL, {
@@ -87,7 +86,7 @@ export function createMap(el, { meta, onSelect, legendEl }) {
       fillOpacity: 0.85,
       color: isSel ? '#000000' : '#333333',
       weight: isSel ? 3 : 1,
-      dashArray: noData ? '4 3' : null, // non-colour cue for "no normal"
+      dashArray: noData ? '4 3' : null, // non-colour cue for "no 5-year average"
     };
   }
 
@@ -105,6 +104,14 @@ export function createMap(el, { meta, onSelect, legendEl }) {
         layersByUnit.set(r.unit, lyr);
         lyr.bindTooltip(describeRow(r, quarter), { sticky: true, direction: 'top' });
         lyr.on('click', () => onSelect?.(r.unit));
+        // Chrome puts the SVG paths in the Tab order with no accessible name; the area
+        // list below the map is the keyboard route, so keep polygons out of it. The path
+        // element exists only once the map is ready, hence the 'add' event.
+        lyr.on('add', () => {
+          const el = lyr.getElement();
+          el?.setAttribute('tabindex', '-1');
+          el?.setAttribute('aria-hidden', 'true');
+        });
         // Permanent value label: colour is never the only cue.
         const label = r.pct === null ? 'n/a' : formatPct(r.pct);
         const bg = colorForPct(r.pct);
@@ -153,14 +160,14 @@ function addLegend(div) {
   if (!div) return;
   const ticks = legendTicks(PCT_CLAMP);
   div.innerHTML = `
-      <p class="legend-title" id="legend-title">B3 forecast vs usual yield</p>
+      <p class="legend-title" id="legend-title">B3 forecast vs the last 5 years' average</p>
       <div class="legend-bar" style="background:${legendGradient()}" aria-hidden="true"></div>
       <div class="legend-ticks" aria-hidden="true">${ticks.map((t) => `<span>${t.label}</span>`).join('')}</div>
-      <div class="legend-ends" aria-hidden="true"><span>below usual</span><span>above usual</span></div>
+      <div class="legend-ends" aria-hidden="true"><span>below average</span><span>above average</span></div>
       <div class="legend-nodata"><span class="swatch" style="background:${NO_DATA_COLOR}"></span>
-        n/a: no historical normal yet (dashed outline)</div>
-      <p class="sr-only">Colour scale from red (${ticks[0].label}, below usual) through pale yellow
-        (0%) to blue (${ticks[ticks.length - 1].label}, above usual). Each area is also labelled with its value.</p>`;
+        <span>${NO_NORMAL_LABEL} (dashed outline): ${NO_NORMAL_REASON}</span></div>
+      <p class="sr-only">Colour scale from red (${ticks[0].label}, below the last 5 years' average) through pale yellow
+        (0%) to blue (${ticks[ticks.length - 1].label}, above it). Each area is also labelled with its value.</p>`;
 }
 
 // --- small geometry helpers (Leaflet layer -> rings in lat/lng) ---------------

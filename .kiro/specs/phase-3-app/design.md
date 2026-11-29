@@ -30,9 +30,25 @@ quarter ends and before PSA's release; its log entry proves the forecast came fi
 
 ### `src/cropyield/models/forecast.py`
 - `make_forecast(quarter, cfg, backfill=False) -> DataFrame`: loads ground truth, refuses
-  quarters already published (unless backfill), refits B0/B2/B3 + area rule on all published
-  rows, predicts for the **current** reporting units (the latest quarter's unit set), adds
+  quarters already published (unless backfill), refits B0/B2/B3 + area rule on published
+  rows of years before the target year (`select.forecast_production`: target year Y uses
+  history years < Y, so a 2026Q4 forecast uses PSA through 2025Q4 even if 2026Q1-Q3 are
+  out), predicts for the **current** reporting units (the latest quarter's unit set), adds
   80% interval offsets from the bundle's out-of-fold residual quantiles.
+  *Deviation from Requirement 2.1's original "all PSA data released before the forecast
+  date":* kept because it is the back-test rule, so the measured interval calibration
+  applies. Each row logs `history_last_year`; `cropyield export` writes
+  `history_last_year` / `history_through` to forecast.json and labels `data_vintage` as
+  "latest PSA quarter loaded".
+- Production range (`pred_production_lo/hi_mt`, exported as
+  `production_lo_yield_only_mt` / `production_hi_yield_only_mt`) = yield 80% range x
+  last year's area: from yield uncertainty only, so it is not an 80% production range.
+  `export.production_range_coverage` reports its back-test coverage in findings.json.
+- `cropyield predictions` (`select.rebuild_frozen`): rebuilds `predictions.parquet` and
+  `models/<crop>.joblib` from the frozen recipes (`FROZEN_SELECTION[RECIPE_VERSION]`,
+  B3 for both crops in phase3-v1) without re-running selection; it never writes
+  `selection.csv`, `experiments.csv` or `phase2_results.md`. Run it after `features`
+  each quarter and on a fresh clone (both outputs are git-ignored).
 - `log_forecast(df, path)`: append-only `reports/forecasts.csv` with `forecast_id`,
   `made_at_utc`, `git_commit` (or `"unknown"` if git is unavailable), `data_vintage`
   (latest PSA year-quarter in the input), `target_quarter`, `reporting_unit`, `crop`,
@@ -97,7 +113,8 @@ app/
 ## Quarterly runbook (README)
 1. `python -m cropyield.download_psa` (new PSA release) → `cropyield ground-truth`
 2. `cropyield modis`, `cropyield sentinel2`, `cropyield rainfall` (resume; only new months)
-3. `cropyield features` → `cropyield select`
+3. `cropyield features` → `cropyield predictions` (frozen recipes; not `select`, which
+   would redo model selection)
 4. `cropyield score` (scores earlier forecasts against the new release)
 5. After the next quarter ends: `cropyield forecast --quarter <next>`
 6. `cropyield export` → `git add . && git commit && git push` → Vercel deploys

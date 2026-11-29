@@ -33,21 +33,21 @@
   - Keyboard-accessible province list as an alternative to the map
   - _Requirements: 5.1, 5.2, 5.3, 5.4_
 
-- [ ] 6. Findings, accuracy and about pages (subagent: web-dev)
+- [x] 6. Findings, accuracy and about pages (subagent: web-dev)
   - `findings.html` from `findings.json` and the copied figures; `accuracy.html` from `live_accuracy.json` with "awaiting PSA release" state; `about.html` with sources and licences
   - _Requirements: 6.1, 6.2, 6.3_
 
-- [ ] 7. Polish and checks (subagent: web-dev)
+- [x] 7. Polish and checks (subagent: web-dev)
   - 375 px phone layout, contrast, page weight < 1.5 MB excluding tiles
   - Manual checklist: open via a local static server (`python -m http.server -d app 8000`), test phone width, block tile requests, keyboard-only navigation
   - _Requirements: 7.1, 7.2_
 
-- [ ] 8. Vercel config and runbook (subagent: web-dev)
+- [x] 8. Vercel config and runbook (subagent: web-dev)
   - `app/vercel.json` cache headers; README sections "Live site", "Quarterly update runbook", "Deploying on Vercel" (Root Directory = `app`, Framework "Other", no build command)
   - Give the user the dashboard steps; do not deploy yourself
   - _Requirements: 7.4_
 
-- [ ] 9. Final review (subagent: critic)
+- [x] 9. Final review (subagent: critic)
   - Every number on the site traces to `app/data/*.json` and from there to `reports/*`
   - No forecast or production figure uses information unavailable at forecast time
   - Wording is honest (no "satellite-predicted"), attribution complete, accessibility basics met

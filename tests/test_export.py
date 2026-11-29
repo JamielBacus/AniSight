@@ -218,20 +218,58 @@ def _load(path):
 
 # ---------------------------------------------------------------------- unit helpers
 
-def test_historical_normal_uses_only_earlier_years():
-    hist = pd.DataFrame({"reporting_unit": "A", "crop": "corn", "quarter": 1,
-                         "year": range(2000, 2010), "yield_t_ha": np.arange(10.0)})
-    tgt = pd.DataFrame({"reporting_unit": "A", "crop": "corn", "year": [2002, 2003, 2006],
+def _hist(years=range(2000, 2012)):
+    years = list(years)
+    return pd.DataFrame({"reporting_unit": "A", "crop": "corn", "quarter": 1,
+                         "year": years, "yield_t_ha": np.arange(float(len(years)))})
+
+
+def test_normal_5y_uses_only_previous_five_years():
+    hist = _hist()  # 2000..2011 -> yields 0..11
+    tgt = pd.DataFrame({"reporting_unit": "A", "crop": "corn", "year": [2003, 2006, 2010],
                         "quarter": 1})
-    n = ex.historical_normal(hist, tgt, start_year=2000).set_index("year")
-    assert np.isnan(n.loc[2002, "normal"])            # 2 earlier years < 3
-    assert n.loc[2003, "normal"] == pytest.approx(1.0)  # mean of 0, 1, 2
-    assert n.loc[2006, "normal_n_years"] == 6
-    future = hist.assign(yield_t_ha=np.where(hist["year"] >= 2006, 99.0, hist["yield_t_ha"]))
-    n2 = ex.historical_normal(future, tgt, start_year=2000).set_index("year")
-    assert n2.loc[2006, "normal"] == n.loc[2006, "normal"] == pytest.approx(2.5)
-    n3 = ex.historical_normal(hist, tgt, start_year=2002).set_index("year")
-    assert n3.loc[2006, "normal"] == pytest.approx(3.5)  # years 2002-2005 only
+    n = ex.normal_5y(hist, tgt).set_index("year")
+    assert n.loc[2003, "normal_5y"] == pytest.approx(1.0)    # 2000-2002
+    assert n.loc[2006, "normal_5y"] == pytest.approx(3.0)    # 2001-2005 -> 1..5
+    assert n.loc[2010, "normal_5y"] == pytest.approx(7.0)    # 2005-2009 -> 5..9
+    assert n.loc[2010, "normal_5y_n_years"] == 5
+    # perturbing year Y (2010), later years and year Y-6 (2004) changes nothing
+    pert = hist.assign(yield_t_ha=np.where(hist["year"].isin([2004, 2010, 2011]), 99.0,
+                                           hist["yield_t_ha"]))
+    n2 = ex.normal_5y(pert, tgt).set_index("year")
+    assert n2.loc[2010, "normal_5y"] == pytest.approx(7.0)
+    # ...but perturbing a year inside the window does
+    inside = hist.assign(yield_t_ha=np.where(hist["year"] == 2009, 99.0, hist["yield_t_ha"]))
+    assert ex.normal_5y(inside, tgt).set_index("year").loc[2010, "normal_5y"] != 7.0
+    # a 2026Q4 forecast uses 2021-2025
+    h26 = _hist(range(2015, 2027)).assign(quarter=4)
+    t26 = pd.DataFrame({"reporting_unit": "A", "crop": "corn", "year": [2026], "quarter": 4})
+    want = h26.loc[h26["year"].between(2021, 2025), "yield_t_ha"].mean()
+    assert ex.normal_5y(h26, t26)["normal_5y"].iloc[0] == pytest.approx(want)
+
+
+def test_normal_5y_null_with_fewer_than_three_years():
+    tgt = pd.DataFrame({"reporting_unit": "A", "crop": "corn", "year": [2002, 2010],
+                        "quarter": 1})
+    n = ex.normal_5y(_hist(), tgt).set_index("year")
+    assert np.isnan(n.loc[2002, "normal_5y"]) and n.loc[2002, "normal_5y_n_years"] == 2
+    # gaps inside the window: only 2 non-missing values in 2005-2009
+    gappy = _hist().assign(yield_t_ha=lambda d: d["yield_t_ha"].where(
+        ~d["year"].isin([2005, 2007, 2008])))
+    g = ex.normal_5y(gappy, tgt).set_index("year")
+    assert np.isnan(g.loc[2010, "normal_5y"]) and g.loc[2010, "normal_5y_n_years"] == 2
+    # another unit's rows never count
+    other = _hist().assign(reporting_unit="A+B")
+    o = ex.normal_5y(other, tgt)
+    assert o["normal_5y"].isna().all()
+
+
+def test_preliminary_quarters_are_last_four_published():
+    h = pd.DataFrame({"reporting_unit": "A", "crop": "corn", "year": [2024] * 4 + [2025] * 4,
+                      "quarter": [1, 2, 3, 4] * 2,
+                      "yield_t_ha": [1, 1, 1, 1, 1, 1, 1, np.nan]})
+    got = ex.preliminary_quarters(h)["corn"]
+    assert sorted(ex._qlabel(q) for q in got) == ["2024Q4", "2025Q1", "2025Q2", "2025Q3"]
 
 
 def test_rain_pct_and_jsonable():
@@ -285,24 +323,61 @@ def test_predictions_schema_and_normal(setup):
     p = _load(app_dir / "data" / "predictions.json")
     assert set(p) == {"palay", "corn"}
     rows = p["corn"]["Davao del Norte"]
-    keys = {"y", "q", "actual", "pred", "lo", "hi", "b0", "b2", "normal", "pct", "rain_anom",
-            "rain_pct", "ndvi_anom", "evi_anom", "flags"}
+    keys = {"y", "q", "actual", "pred", "lo", "hi", "b0", "b2", "normal_5y", "pct",
+            "rain_anom", "rain_pct", "ndvi_anom", "evi_anom", "flags"}
     assert all(set(r) == keys for r in rows)
     assert min(r["y"] for r in rows) == 2012
-    # expanding normal from years 2002..Y-1 of the PSA rows in features.parquet
+    # normal_5y from years Y-5..Y-1 of the PSA rows in features.parquet
     feat = _features()
     h = feat.loc[(feat["reporting_unit"] == "Davao del Norte") & (feat["crop"] == "corn")
-                 & (feat["quarter"] == 2) & feat["year"].between(2002, 2015)]
+                 & (feat["quarter"] == 2) & feat["year"].between(2011, 2015)]
     r = next(r for r in rows if (r["y"], r["q"]) == (2016, 2))
-    assert r["normal"] == pytest.approx(h["yield_t_ha"].mean(), abs=5e-4)
-    assert r["pct"] == pytest.approx(100 * (r["pred"] / r["normal"] - 1), abs=0.1)
+    assert r["normal_5y"] == pytest.approx(h["yield_t_ha"].mean(), abs=5e-4)
+    assert r["pct"] == pytest.approx(100 * (r["pred"] / r["normal_5y"] - 1), abs=0.1)
     out_row = next(r for r in rows if (r["y"], r["q"]) == (2015, 2))
     assert "outlier" in out_row["flags"]
     comb = p["corn"][COMBINED]
     first = next(r for r in comb if r["y"] == 2021)
     assert {"combined_unit", "b0_fallback", "no_area_forecast"} <= set(first["flags"])
-    assert first["normal"] is None  # a new unit has no 3 earlier years
+    assert first["normal_5y"] is None  # a new unit has no 3 earlier years of its own
     assert next(r for r in rows if r["y"] == 2012)["lo"] is None
+
+
+def test_preliminary_flag_on_last_four_published_quarters(setup):
+    _, app_dir = _export(setup)
+    p = _load(app_dir / "data" / "predictions.json")
+    flagged = {(c, r["y"], r["q"]) for c, units in p.items() for rows in units.values()
+               for r in rows if "preliminary" in r["flags"]}
+    expected = {(c, 2023, q) for c in ("palay", "corn") for q in (1, 2, 3, 4)}
+    assert flagged == expected  # 2024Q1 has no PSA yield yet, so it is not "published"
+    assert all("preliminary" in r["flags"] for units in p.values()
+               for rows in units.values() for r in rows if r["y"] == 2023)
+    f = _load(app_dir / "data" / "forecast.json")
+    assert not any("preliminary" in e["flags"] for u in f["forecasts"].values()
+                   for e in u.values())
+    meta = _load(app_dir / "data" / "meta.json")
+    d = meta["definitions"]
+    assert d["flags"]["preliminary"].startswith("PSA may revise these figures")
+    assert meta["definitions"]["preliminary_quarters"]["corn"] == [
+        "2023Q1", "2023Q2", "2023Q3", "2023Q4"]
+
+
+def test_no_old_normal_field_left(setup):
+    _, app_dir = _export(setup)
+    def keys(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                yield k
+                yield from keys(v)
+        elif isinstance(o, list):
+            for v in o:
+                yield from keys(v)
+    for name in ("predictions.json", "forecast.json", "meta.json"):
+        ks = set(keys(_load(app_dir / "data" / name)))
+        assert "normal" not in ks and "normal_n_years" not in ks, name
+    d = _load(app_dir / "data" / "meta.json")["definitions"]
+    assert "last 5 years' average" in d["pct"] and "previous 5 years" in d["pct"]
+    assert "5 years" not in d["rain_pct"] and "climatology" in d["rain_pct"]
 
 
 def test_forecast_json(setup):
@@ -315,9 +390,13 @@ def test_forecast_json(setup):
     assert e["production_mt"] == 2600 and e["area_source"] == "last_year"
     feat = _features()
     h = feat.loc[(feat["reporting_unit"] == "Davao del Norte") & (feat["crop"] == "corn")
-                 & (feat["quarter"] == 1) & feat["year"].between(2002, 2023)]
-    assert e["normal"] == pytest.approx(h["yield_t_ha"].mean(), abs=5e-4)  # years < 2024
-    assert e["normal_n_years"] == 22
+                 & (feat["quarter"] == 1) & feat["year"].between(2019, 2023)]
+    assert e["normal_5y"] == pytest.approx(h["yield_t_ha"].mean(), abs=5e-4)  # 2019-2023
+    assert e["normal_5y_n_years"] == 5
+    assert e["pct"] == pytest.approx(100 * (e["yield"] / e["normal_5y"] - 1), abs=0.1)
+    # Davao City reported inside the combined unit in 2021-2022: only 2019, 2020, 2023
+    city_c = f["forecasts"]["corn"]["Davao City"]
+    assert city_c["normal_5y_n_years"] == 3 and city_c["normal_5y"] is not None
     c = e["conditions"]
     assert c["ndvi_anom"] is not None and c["rain_anom"] is None
     assert c["window_end"] == "2024-03-31" and c["partial_window"] is False
@@ -477,3 +556,166 @@ def test_meta_basemap_is_osm_without_carto(setup):
 def test_cli_lists_export():
     res = CliRunner().invoke(app, ["export", "--help"])
     assert res.exit_code == 0 and "app/data" in res.output
+
+
+# ------------------------------------------------- final-review fixes (history, licence,
+# production range)
+
+def test_forecast_json_history_fields(setup):
+    _, app_dir = _export(setup)
+    f = _load(app_dir / "data" / "forecast.json")
+    assert f["history_last_year"] == 2023 and f["history_through"] == "2023Q4"
+    assert f["history_note"] == ex.HISTORY_RULE and "Y-1" in f["history_note"]
+    e = f["forecasts"]["corn"]["Davao del Norte"]
+    assert e["history_last_year"] == 2023 and e["history_through"] == "2023Q4"
+    assert e["data_vintage"] == "2023Q4"
+    m = _load(app_dir / "data" / "meta.json")
+    assert m["labels"]["data_vintage"] == "latest PSA quarter loaded"
+    assert m["forecast_history_through"] == "2023Q4"
+    assert m["definitions"]["history_through"] == ex.HISTORY_RULE
+    fi = _load(app_dir / "data" / "findings.json")
+    assert fi["forecast_history_note"] == ex.HISTORY_RULE
+
+
+def test_forecast_json_history_missing_column_is_null(setup):
+    cfg, tmp = setup
+    fc = _forecasts().drop(columns="history_last_year")
+    out = ex.build_forecast_json(fc, ex.load_modeling_table(cfg), _features(), 2002)
+    assert out["history_last_year"] is None and out["history_through"] is None
+    assert out["forecasts"]["corn"]["Davao del Norte"]["history_through"] is None
+
+
+def test_production_range_fields_renamed(setup):
+    _, app_dir = _export(setup)
+    f = _load(app_dir / "data" / "forecast.json")
+    e = f["forecasts"]["corn"]["Davao del Norte"]
+    assert "production_lo_mt" not in e and "production_hi_mt" not in e
+    assert e["production_lo_yield_only_mt"] == round(2.6 * 0.9 * 1000)
+    assert e["production_hi_yield_only_mt"] == round(2.6 * 1.1 * 1000)
+    assert f["production_range_note"] == ex.PRODUCTION_RANGE_NOTE
+
+
+def test_production_range_coverage_counts_rows():
+    pred = pd.DataFrame({
+        "crop": ["corn"] * 4 + ["palay"] * 3, "model": "B3", "year": [2015, 2016, 2017,
+                                                                      2018, 2015, 2016, 2017],
+        "pred_lo_t_ha": [1.0, 1.0, 1.0, np.nan, 2.0, 2.0, 2.0],
+        "pred_hi_t_ha": [2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0],
+        "predicted_area_ha": [100.0, 100.0, 100.0, 100.0, 10.0, np.nan, 10.0],
+        # corn: inside, above, below; NaN interval row skipped. palay: inside, (no area), inside
+        "actual_production_mt": [150.0, 250.0, 50.0, 150.0, 25.0, 25.0, 30.0]})
+    c = ex.production_range_coverage(pred).set_index("crop")
+    assert c.loc["corn", "n"] == 3 and c.loc["corn", "coverage"] == pytest.approx(1 / 3)
+    assert c.loc["corn", "above"] == pytest.approx(1 / 3)
+    assert c.loc["corn", "below"] == pytest.approx(1 / 3)
+    assert c.loc["palay", "n"] == 2 and c.loc["palay", "coverage"] == 1.0
+    assert c.loc["corn", "years"] == "2015-2017"
+
+
+def test_production_coverage_is_computed_from_predictions(setup):
+    cfg, tmp = setup
+    _, app_dir = _export(setup)
+    cov = {r["crop"]: r for r in _load(app_dir / "data" / "findings.json")
+           ["production_range_coverage"]["rows"]}
+    assert cov["corn"]["coverage"] == 1.0  # fixture: actual area = predicted area
+    # halve the actual production of half the corn rows -> coverage must follow
+    p = pd.read_parquet(tmp / "processed" / "predictions.parquet")
+    rows = p.index[(p["crop"] == "corn") & p["pred_lo_t_ha"].notna()
+                   & p["predicted_area_ha"].notna()]
+    p.loc[rows[::2], "actual_production_mt"] *= 0.5
+    p.to_parquet(tmp / "processed" / "predictions.parquet")
+    _, app_dir = _export(setup)
+    fi = _load(app_dir / "data" / "findings.json")
+    cov = {r["crop"]: r for r in fi["production_range_coverage"]["rows"]}
+    expected = 1 - len(rows[::2]) / len(rows)
+    assert cov["corn"]["n"] == len(rows)
+    assert cov["corn"]["coverage"] == pytest.approx(expected, abs=1e-4)
+    assert cov["palay"]["coverage"] == 1.0
+    assert fi["production_range_coverage"]["note"] == ex.PRODUCTION_RANGE_NOTE
+    m = _load(app_dir / "data" / "meta.json")
+    d = m["definitions"]["production_range"]
+    assert ex.PRODUCTION_RANGE_NOTE in d and f"corn {expected:.0%} (n={len(rows)})" in d
+
+
+def test_meta_geoboundaries_licence(setup):
+    _, app_dir = _export(setup)
+    m = _load(app_dir / "data" / "meta.json")
+    [gb] = [s for s in m["sources"] if s["name"].startswith("geoBoundaries")]
+    assert gb["licence"] == "CC BY 3.0 IGO"
+    assert gb["attribution"] == ("Boundaries: NAMRIA, PSA, OCHA Philippines (via HDX), "
+                                 "distributed by geoBoundaries (Runfola et al. 2020)")
+    assert "CC BY 4.0" not in gb["licence"]
+    assert "humdata.org" in gb["source_url"]
+
+
+# ------------------------------------------- pre-deploy: ERA5 attribution, history_through
+
+def _source(m, prefix):
+    [s] = [s for s in m["sources"] if s["name"].startswith(prefix)]
+    return s
+
+
+def test_meta_open_meteo_licence_separate_from_api_terms(setup):
+    _, app_dir = _export(setup)
+    om = _source(_load(app_dir / "data" / "meta.json"), "Open-Meteo")
+    assert om["licence"] == "CC BY 4.0"
+    assert om["licence_url"] == "https://creativecommons.org/licenses/by/4.0/"
+    assert "Open-Meteo" in om["attribution"]
+    assert "non-commercial" not in om["licence"].lower()
+    assert "non-commercial" in om["note"] and "https://open-meteo.com/en/terms" in om["note"]
+    assert "not part of the CC BY 4.0 data licence" in om["note"]
+    assert om["terms_url"] == "https://open-meteo.com/en/terms"
+
+
+def test_meta_era5_c3s_attribution_year_from_rainfall(setup):
+    cfg, tmp = setup
+    pd.DataFrame({"province": "Davao del Norte",
+                  "date": pd.to_datetime(["2024-12-01", "2025-03-01", "2025-04-01"]),
+                  "rain_mm": [100.0, 50.0, np.nan], "valid_frac": 1.0}
+                 ).to_parquet(tmp / "interim" / "rainfall.parquet")
+    _, app_dir = _export(setup)
+    m = _load(app_dir / "data" / "meta.json")
+    era5 = _source(m, "ERA5")
+    assert era5["attribution"] == ("Contains modified Copernicus Climate Change Service "
+                                   "information [2025]")
+    assert "Generated using" not in json.dumps(m["sources"])
+    no_resp = ("Neither the European Commission nor ECMWF is responsible for any use that "
+               "may be made of the Copernicus information or data it contains.")
+    assert era5["disclaimer"] == no_resp and era5["note"] == no_resp
+    assert era5["licence_url"].endswith("licence-to-use-copernicus-products")
+    assert m["c3s_attribution_year_source"].startswith("latest year in")
+    assert "{year}" not in json.dumps(m)
+
+
+def test_meta_era5_year_falls_back_to_export_date(setup):
+    _, app_dir = _export(setup)  # fixture has no rainfall.parquet
+    m = _load(app_dir / "data" / "meta.json")
+    assert _source(m, "ERA5")["attribution"].endswith("[2026]")
+    assert m["c3s_attribution_year_source"].startswith("export date")
+
+
+def test_live_accuracy_history_through_awaiting_path(setup):
+    _, app_dir = _export(setup)
+    la = _load(app_dir / "data" / "live_accuracy.json")
+    assert la["rows"] and all(r["history_through"] == "2023Q4" for r in la["rows"])
+
+
+def test_live_accuracy_history_through_scored_path(setup):
+    cfg, tmp = setup
+    from cropyield.models.forecast import score_forecasts
+    score_forecasts(cfg, scored_at=NOW)
+    _, app_dir = _export(setup)
+    la = _load(app_dir / "data" / "live_accuracy.json")
+    assert la["source"] == "reports/live_accuracy.csv"
+    assert la["rows"] and all(r["history_through"] == "2023Q4" for r in la["rows"])
+
+
+def test_with_history_through_null_when_missing():
+    rows = pd.DataFrame({"forecast_id": ["x", "y"], "reporting_unit": "A", "crop": "corn"})
+    fc = pd.DataFrame({"forecast_id": ["x"], "reporting_unit": ["A"], "crop": ["corn"],
+                       "history_last_year": [2024]})
+    h = ex.with_history_through(rows, fc)
+    assert h["history_through"].iloc[0] == "2024Q4" and pd.isna(h["history_through"].iloc[1])
+    assert [r["history_through"] for r in ex._records(h)] == ["2024Q4", None]  # JSON null
+    no_col = ex.with_history_through(rows, fc.drop(columns="history_last_year"))
+    assert no_col["history_through"].isna().all()

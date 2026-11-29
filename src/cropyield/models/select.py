@@ -605,6 +605,103 @@ def run_selection(cfg: Config, df: pd.DataFrame, timestamp: datetime | None = No
                            consistency=consistency, timestamp=ts)
 
 
+# --- frozen rebuild (phase 3): `cropyield predictions` -----------------------------
+
+# Model per crop frozen by the Phase 2 selection for RECIPE_VERSION. Changing it means a
+# new recipe version (and a reset of the live test), not a quarterly update.
+FROZEN_SELECTION: dict[str, dict[str, str]] = {"phase3-v1": {"corn": "B3", "palay": "B3"}}
+FROZEN_REASON = ("frozen Phase 2 selection ({version}); rebuilt by `cropyield predictions` "
+                 "without re-running model selection")
+
+
+def frozen_selection(crops: Sequence[str], version: str = RECIPE_VERSION) -> dict[str, str]:
+    """crop -> frozen model label for `version`; raises for unknown versions/crops."""
+    if version not in FROZEN_SELECTION:
+        raise ValueError(f"no frozen selection for recipe version {version!r}")
+    sel = FROZEN_SELECTION[version]
+    missing = sorted(set(crops) - set(sel))
+    if missing:
+        raise ValueError(f"no frozen model for crop(s) {missing} in {version!r}")
+    return {c: sel[c] for c in crops}
+
+
+def frozen_reason(selection: pd.DataFrame | None, crop: str, label: str) -> str:
+    """Selection reason for a frozen bundle, recomputed from reports/selection.csv (read
+    only) when it selects the same label, else a fixed 'frozen selection' note."""
+    if selection is not None and len(selection):
+        t = selection.loc[selection["crop"] == crop].copy()
+        if len(t):
+            t["qualifies"] = t["qualifies"].astype(str).str.lower().eq("true")
+            lab, reason = select_candidate(t)
+            if lab == label:
+                return reason
+    return FROZEN_REASON.format(version=RECIPE_VERSION)
+
+
+@dataclass
+class FrozenResult:
+    predictions: pd.DataFrame
+    coverage: pd.DataFrame
+    model_paths: dict[str, Path]
+    selected: dict[str, str]
+
+
+def rebuild_frozen(cfg: Config, df: pd.DataFrame, timestamp: datetime | None = None,
+                   write: bool = True) -> FrozenResult:
+    """Rebuild predictions.parquet and `<paths.models>/<crop>.joblib` from the frozen
+    recipes (FROZEN_SELECTION[RECIPE_VERSION], plus B0, B2 and the area rule) on the
+    current modeling table, with the same steps as `run_selection` but without
+    candidate scoring: experiments.csv, selection.csv and phase2_results.md are never
+    written (selection.csv is only read for the bundles' `selection_reason`).
+    """
+    era = SELECTION_ERA
+    eras = cfg.pipeline.eras
+    ts = timestamp or datetime.now(timezone.utc)
+    crops = sorted(df["crop"].unique())
+    selected = frozen_selection(crops)
+    labels = sorted({NAIVE, REFERENCE, *selected.values()})
+    oofs = {lab: cross_validate(model_factory(lab), df, era, eras=eras) for lab in labels}
+    d = era_rows(df, era, eras)
+    first_test = eras[era].first_test_year
+    fallback = b0_fallback_oof(d, first_test)
+    area = predicted_area_oof(d, first_test)
+    predictions = build_predictions(df, selected, oofs, fallback, d, area)
+    coverage = interval_coverage(predictions)
+    model_paths: dict[str, Path] = {}
+    if write:
+        sp = selection_path(cfg)
+        selection = pd.read_csv(sp) if sp.exists() else None
+        mdir = models_dir(cfg)
+        mdir.mkdir(parents=True, exist_ok=True)
+        for c, lab in selected.items():
+            bundle = fit_final(lab, c, d, oofs[lab], era, ts)
+            bundle["selection_reason"] = frozen_reason(selection, c, lab)
+            model_paths[c] = mdir / f"{c}.joblib"
+            joblib.dump(bundle, model_paths[c])
+        out = predictions_path(cfg)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        predictions.to_parquet(out, index=False)
+    return FrozenResult(predictions=predictions, coverage=coverage,
+                        model_paths=model_paths, selected=selected)
+
+
+def predictions_main(argv: list[str] | None = None) -> None:
+    """Rebuild predictions.parquet and models/<crop>.joblib from the frozen recipes."""
+    ap = argparse.ArgumentParser(description=predictions_main.__doc__)
+    ap.add_argument("--config-dir", default=str(DEFAULT_CONFIG_DIR),
+                    help="folder with pipeline.yaml and provinces.yaml (default: repo configs/)")
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    cfg = load_config(args.config_dir)
+    df = load_modeling_table(cfg)
+    res = rebuild_frozen(cfg, df)
+    print(f"frozen recipes {RECIPE_VERSION}: "
+          + ", ".join(f"{c} {lab}" for c, lab in res.selected.items()))
+    print("80% interval coverage (earlier-fold residuals):")
+    print(res.coverage.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+    print("wrote " + ", ".join(map(str, [*res.model_paths.values(), predictions_path(cfg)])))
+
+
 def _summary(res: SelectionResult) -> str:
     lines = [f"== model selection (era {res.era}, test years "
              f"{res.folds['test_year'].min()}-{res.folds['test_year'].max()}) =="]

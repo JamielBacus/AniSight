@@ -19,12 +19,22 @@ and `reports/figures/`.
 
 Definitions used by the app (the site never derives numbers itself):
 
-- `normal`: historical normal yield of a row = mean PSA yield of the same reporting
-  unit, crop and quarter over years `start_year <= year' < Y` (expanding; `start_year`
-  is the MODIS-era start of `modeling.eras`, the first year of the model's training
-  rows), null with fewer than MIN_NORMAL_YEARS earlier years. A quarter is never
-  compared with a mean that includes itself or later years.
-- `pct`: predicted (B3) yield vs `normal`, in % (map colour).
+- `history_last_year` / `history_through` (forecast.json): a forecast for year Y is
+  refitted on PSA history through (Y-1)Q4 (`select.forecast_production`, the back-test
+  rule), so this can be older than `data_vintage` (latest PSA quarter loaded).
+- `production_lo_yield_only_mt` / `production_hi_yield_only_mt`: yield 80% range x
+  last year's area; ignores area error. Its back-test coverage per crop is in
+  findings.json `production_range_coverage` (`production_range_coverage()`).
+
+- `normal_5y`: average PSA yield of the same reporting unit, crop and quarter over the
+  previous NORMAL_WINDOW_YEARS (5) calendar years Y-5..Y-1, null with fewer than
+  MIN_NORMAL_YEARS non-missing values in that window. Only the unit's own rows count
+  (a newly split or combined unit has no value for its first years). A quarter is never
+  compared with a mean that includes itself or later years. A recent window is used
+  because yields trend upward, so an all-years mean makes most quarters look high.
+- `pct`: predicted (B3) yield vs `normal_5y`, in % (map colour).
+- `preliminary` flag: rows in each crop's PRELIMINARY_QUARTERS (4) most recent
+  published PSA quarters; PSA may still revise them.
 - `ndvi_anom` / `evi_anom`: MODIS NDVI / EVI peak minus its expanding mean over earlier
   years (`select.expanding_anomalies`); `rain_anom` in mm vs the fixed 1981-2000 ERA5
   climatology and `rain_pct` = rain_anom / (rain_total - rain_anom) in %.
@@ -71,9 +81,24 @@ GEOJSON_BUDGET_BYTES = 400_000
 SIMPLIFY_TOLERANCE_DEG = 0.002   # ~220 m at 7 deg N; province-scale map
 COORD_DECIMALS = 4               # ~11 m
 MIN_NORMAL_YEARS = 3
+NORMAL_WINDOW_YEARS = 5
+PRELIMINARY_QUARTERS = 4
+PRELIMINARY_NOTE = ("PSA may revise these figures. PSA's most recent quarterly figures "
+                    "are preliminary and are often revised in later releases; this flag "
+                    f"marks the {PRELIMINARY_QUARTERS} most recent published quarters.")
 AREA_NOTE = "assumes the same harvested area as the same quarter last year"
 CONDITIONS_NOTE = "context, not used in the forecast"
+DATA_VINTAGE_LABEL = "latest PSA quarter loaded"
+HISTORY_LABEL = "forecast uses PSA history through"
+HISTORY_RULE = ("A forecast for a quarter in year Y is refitted on PSA history up to the "
+                "end of year Y-1 (history_through = (Y-1)Q4), even when earlier quarters "
+                "of year Y are already published. This is the same rule as the Phase 2 "
+                "back-test, so the 80% ranges keep their measured calibration.")
+PRODUCTION_RANGE_NOTE = ("range from yield uncertainty only; area held at last year's "
+                         "value")
 NDVI_COL, EVI_COL = "modis_ndvi_peak_anom", "modis_evi_peak_anom"
+C3S_DISCLAIMER = ("Neither the European Commission nor ECMWF is responsible for any use "
+                  "that may be made of the Copernicus information or data it contains.")
 
 SOURCES: list[dict[str, str]] = [
     {"name": "Philippine Statistics Authority (PSA) OpenSTAT",
@@ -98,18 +123,52 @@ SOURCES: list[dict[str, str]] = [
      "licence": "CC BY 4.0",
      "attribution": "© ESA WorldCover project / Contains modified Copernicus Sentinel "
                     "data processed by the ESA WorldCover consortium"},
+    # Licence and source from the geoBoundaries API metadata of the downloaded files
+    # (https://www.geoboundaries.org/api/current/gbOpen/PHL/ADM2/ and .../ADM3/, checked
+    # 2026-11-26): boundaryLicense "Creative Commons Attribution 3.0 Intergovernmental
+    # Organisations (CC BY 3.0 IGO)", boundarySource "National Mapping and Resource
+    # Information Authority (NAMRIA), Philippines Statistics Authority (PSA), OCHA
+    # Philippines", boundarySourceURL HDX "philippines-administrative-levels-0-to-3".
     {"name": "geoBoundaries (gbOpen PHL ADM2/ADM3)",
      "use": "province and Davao City boundaries",
      "url": "https://www.geoboundaries.org/",
-     "licence": "CC BY 4.0 (gbOpen); see the boundary's metadata for its source licence",
-     "attribution": "Runfola, D. et al. (2020) geoBoundaries: A global database of "
-                    "political administrative boundaries. PLoS ONE 15(4): e0231866."},
-    {"name": "Open-Meteo Historical Weather API (ERA5 reanalysis)",
-     "use": "daily rainfall, conditions vs normal",
+     "licence": "CC BY 3.0 IGO",
+     "licence_url": "https://creativecommons.org/licenses/by/3.0/igo/",
+     "source_url": "https://data.humdata.org/dataset/philippines-administrative-levels-0-to-3",
+     "attribution": "Boundaries: NAMRIA, PSA, OCHA Philippines (via HDX), distributed by "
+                    "geoBoundaries (Runfola et al. 2020)",
+     "citation": "Runfola, D. et al. (2020) geoBoundaries: A global database of "
+                 "political administrative boundaries. PLoS ONE 15(4): e0231866."},
+    # Data licence and API terms are separate: CC BY 4.0 covers the data; the
+    # non-commercial limit comes from the free API's terms (https://open-meteo.com/en/terms).
+    {"name": "Open-Meteo Historical Weather API",
+     "use": "daily rainfall (ERA5 via Open-Meteo), conditions vs normal",
      "url": "https://open-meteo.com/",
-     "licence": "CC BY 4.0 (non-commercial free tier); ERA5 under the Copernicus licence",
-     "attribution": "Weather data by Open-Meteo.com; Hersbach, H. et al. (2023) ERA5 "
-                    "hourly data on single levels, Copernicus Climate Change Service (C3S)"},
+     "licence": "CC BY 4.0",
+     "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+     "attribution": "Weather data by Open-Meteo.com",
+     "terms_url": "https://open-meteo.com/en/terms",
+     "note": "The free Open-Meteo API is for non-commercial use under Open-Meteo's API "
+             "terms (https://open-meteo.com/en/terms). This is a limit of the API terms, "
+             "not part of the CC BY 4.0 data licence."},
+    # ERA5 entry: attribution and no-responsibility wording from the Licence to Use
+    # Copernicus Products v1.2, clauses 5.1.2 (modified information: we aggregate the
+    # rainfall into window totals and anomalies) and 5.1.3
+    # (https://cds.climate.copernicus.eu/licences/licence-to-use-copernicus-products,
+    # checked 2026-11-27). "{year}" is filled by `era5_source` from the rainfall data.
+    {"name": "ERA5 reanalysis, Copernicus Climate Change Service (C3S)",
+     "use": "source of the Open-Meteo daily rainfall",
+     "url": "https://cds.climate.copernicus.eu/",
+     "licence": "Licence to Use Copernicus Products",
+     "licence_url": "https://cds.climate.copernicus.eu/licences/"
+                    "licence-to-use-copernicus-products",
+     "attribution": "Contains modified Copernicus Climate Change Service information "
+                    "[{year}]",
+     "disclaimer": C3S_DISCLAIMER,
+     "citation": "Hersbach, H. et al. (2023) ERA5 hourly data on single levels from 1940 "
+                 "to present. Copernicus Climate Change Service (C3S) Climate Data Store "
+                 "(CDS).",
+     "note": C3S_DISCLAIMER},
     {"name": "Microsoft Planetary Computer",
      "use": "STAC access to MODIS, Sentinel-2 and WorldCover",
      "url": "https://planetarycomputer.microsoft.com/",
@@ -181,7 +240,7 @@ def _stamp(ts: datetime) -> str:
 
 
 def _flags(unit: str, *, b0_fallback: bool, area: Any, area_level: Any,
-           outlier: bool = False) -> list[str]:
+           outlier: bool = False, preliminary: bool = False) -> list[str]:
     out = []
     if "+" in unit:
         out.append("combined_unit")
@@ -193,6 +252,8 @@ def _flags(unit: str, *, b0_fallback: bool, area: Any, area_level: Any,
         out.append("area_unit_mean")
     if outlier:
         out.append("outlier")
+    if preliminary:
+        out.append("preliminary")
     return out
 
 
@@ -202,27 +263,42 @@ def rain_pct(rain_total: pd.Series, rain_anom: pd.Series) -> pd.Series:
     return (100.0 * rain_anom.astype(float) / normal).where(normal > 0)
 
 
-def historical_normal(history: pd.DataFrame, targets: pd.DataFrame, start_year: int,
-                      min_years: int = MIN_NORMAL_YEARS) -> pd.DataFrame:
-    """Expanding historical normal yield per target row (see module docstring).
+def normal_5y(history: pd.DataFrame, targets: pd.DataFrame,
+              window: int = NORMAL_WINDOW_YEARS,
+              min_years: int = MIN_NORMAL_YEARS) -> pd.DataFrame:
+    """Recent normal yield per target row (see module docstring).
 
     `history`: rows with `yield_t_ha` (PSA). `targets`: rows with UNIT_KEYS. Returns
-    UNIT_KEYS + `normal` (mean yield over years start_year <= y' < year of the same
-    unit/crop/quarter; NaN with fewer than `min_years` such years) + `normal_n_years`.
+    UNIT_KEYS + `normal_5y` (mean yield of the same reporting unit, crop and quarter over
+    years Y-window..Y-1; NaN with fewer than `min_years` non-missing values) +
+    `normal_5y_n_years`. Only that unit's own rows count, so a newly split or combined
+    unit has no normal for its first years.
     """
-    h = history.loc[(history["year"] >= start_year) & history["yield_t_ha"].notna(),
+    h = history.loc[history["yield_t_ha"].notna(),
                     [*GROUP, "year", "yield_t_ha"]].rename(columns={"year": "h_year"})
+    h = h.drop_duplicates([*GROUP, "h_year"])
     t = targets[UNIT_KEYS].drop_duplicates().copy()
     t["year"] = t["year"].astype(int)
     t["quarter"] = t["quarter"].astype(int)
     m = t.merge(h, on=GROUP, how="inner")
-    m = m.loc[m["h_year"] < m["year"]]
-    agg = (m.groupby(UNIT_KEYS).agg(normal=("yield_t_ha", "mean"),
-                                    normal_n_years=("h_year", "nunique")).reset_index())
+    m = m.loc[(m["h_year"] < m["year"]) & (m["h_year"] >= m["year"] - window)]
+    agg = (m.groupby(UNIT_KEYS).agg(normal_5y=("yield_t_ha", "mean"),
+                                    normal_5y_n_years=("h_year", "nunique")).reset_index())
     out = t.merge(agg, on=UNIT_KEYS, how="left")
-    out["normal_n_years"] = out["normal_n_years"].fillna(0).astype(int)
-    out["normal"] = out["normal"].where(out["normal_n_years"] >= min_years)
+    out["normal_5y_n_years"] = out["normal_5y_n_years"].fillna(0).astype(int)
+    out["normal_5y"] = out["normal_5y"].where(out["normal_5y_n_years"] >= min_years)
     return out
+
+
+def preliminary_quarters(history: pd.DataFrame,
+                         n: int = PRELIMINARY_QUARTERS) -> dict[str, set[int]]:
+    """crop -> quarter indices of its `n` most recent published PSA quarters.
+
+    A quarter is published for a crop when any of its rows has a PSA yield.
+    """
+    h = history.loc[history["yield_t_ha"].notna()]
+    qi = h["year"].astype(int) * 4 + h["quarter"].astype(int) - 1
+    return {str(c): set(sorted(v.unique())[-n:]) for c, v in qi.groupby(h["crop"])}
 
 
 def _pct(pred: Any, normal: Any) -> float | None:
@@ -237,11 +313,17 @@ def _pct(pred: Any, normal: Any) -> float | None:
 def build_predictions_json(pred: pd.DataFrame, history: pd.DataFrame,
                            features: pd.DataFrame | None, start_year: int,
                            first_year: int) -> dict[str, dict[str, list[dict[str, Any]]]]:
-    """`{crop: {unit: [{y, q, actual, pred, lo, hi, b0, b2, normal, pct, rain_anom,
-    rain_pct, ndvi_anom, evi_anom, flags[]}]}}` for years >= first_year."""
+    """`{crop: {unit: [{y, q, actual, pred, lo, hi, b0, b2, normal_5y, pct, rain_anom,
+    rain_pct, ndvi_anom, evi_anom, flags[]}]}}` for years >= first_year.
+
+    `start_year` is kept for the call signature; normal_5y uses its own 5-year window.
+    """
     p = pred.loc[pred["year"] >= first_year].copy()
-    norm = historical_normal(history, p, start_year)
+    norm = normal_5y(history, p)
     p = p.merge(norm, on=UNIT_KEYS, how="left")
+    prelim = preliminary_quarters(history)
+    p["prelim_row"] = [(_qi(y, q) in prelim.get(str(c), set()))
+                    for c, y, q in zip(p["crop"], p["year"], p["quarter"])]
     if features is not None and "rain_total" in features:
         f = features[[*UNIT_KEYS, "rain_total"]].drop_duplicates(UNIT_KEYS)
         p = p.merge(f, on=UNIT_KEYS, how="left")
@@ -255,13 +337,13 @@ def build_predictions_json(pred: pd.DataFrame, history: pd.DataFrame,
             "actual": _num(r.actual_yield_t_ha, 3), "pred": _num(r.pred_yield_t_ha, 3),
             "lo": _num(r.pred_lo_t_ha, 3), "hi": _num(r.pred_hi_t_ha, 3),
             "b0": _num(r.b0_pred_yield_t_ha, 3), "b2": _num(r.b2_pred_yield_t_ha, 3),
-            "normal": _num(r.normal, 3), "pct": _pct(r.pred_yield_t_ha, r.normal),
+            "normal_5y": _num(r.normal_5y, 3), "pct": _pct(r.pred_yield_t_ha, r.normal_5y),
             "rain_anom": _num(r.rain_anom, 1), "rain_pct": _num(r.rain_pct, 1),
             "ndvi_anom": _num(getattr(r, NDVI_COL), 3),
             "evi_anom": _num(getattr(r, EVI_COL), 3),
             "flags": _flags(r.reporting_unit, b0_fallback=bool(r.b0_fallback),
                             area=r.predicted_area_ha, area_level=r.area_fallback_level,
-                            outlier=bool(r.is_outlier))})
+                            outlier=bool(r.is_outlier), preliminary=bool(r.prelim_row))})
     return out
 
 
@@ -333,7 +415,7 @@ def _date_str(x: Any) -> str | None:
 def build_forecast_json(forecasts: pd.DataFrame, table: pd.DataFrame,
                         features: pd.DataFrame | None, start_year: int,
                         data_end: Any = None) -> dict[str, Any]:
-    """Latest live forecast per unit and crop with normal, % vs normal and conditions.
+    """Latest live forecast per unit and crop with normal_5y, % vs normal_5y and conditions.
 
     `data_end` (pipeline `dates.end`): last date of downloaded imagery/rainfall. When a
     target window ends after it, conditions get `partial_window: true` (the NDVI/EVI
@@ -342,31 +424,39 @@ def build_forecast_json(forecasts: pd.DataFrame, table: pd.DataFrame,
     end = _date_str(data_end)
     f = latest_forecast(forecasts)
     base: dict[str, Any] = {"target_quarter": None, "forecast_ids": [], "data_vintage": None,
+                            "history_last_year": None, "history_through": None,
+                            "history_note": HISTORY_RULE,
                             "area_note": AREA_NOTE, "conditions_note": CONDITIONS_NOTE,
+                            "production_range_note": PRODUCTION_RANGE_NOTE,
                             "forecasts": {}}
     if f.empty:
         return base
     f = f.copy()
     f["year"] = f["year"].astype(int)
     f["quarter"] = f["quarter"].astype(int)
-    norm = historical_normal(table, f, start_year)
+    norm = normal_5y(table, f)
     cond = target_conditions(table, features, f, start_year)
     f = f.merge(norm, on=UNIT_KEYS, how="left").merge(cond, on=UNIT_KEYS, how="left")
+    if "history_last_year" not in f:
+        f["history_last_year"] = np.nan  # forecasts logged before the column existed
     out: dict[str, dict[str, Any]] = {}
     for r in f.itertuples(index=False):
+        hly = _num(r.history_last_year)
         out.setdefault(r.crop, {})[r.reporting_unit] = {
             "forecast_id": r.forecast_id, "made_at_utc": r.made_at_utc,
-            "data_vintage": r.data_vintage, "model": r.model,
+            "data_vintage": r.data_vintage, "history_last_year": history_year(hly),
+            "history_through": history_through(hly), "model": r.model,
             "yield": _num(r.b3_yield, 3), "lo": _num(r.b3_lo80, 3),
             "hi": _num(r.b3_hi80, 3), "b0": _num(r.b0_yield, 3), "b2": _num(r.b2_yield, 3),
             "area_ha": _num(r.predicted_area_ha, 0),
             "area_source": (str(r.area_fallback_level)
                             if _num(r.predicted_area_ha) is not None else None),
             "production_mt": _num(r.pred_production_mt, 0),
-            "production_lo_mt": _num(r.pred_production_lo_mt, 0),
-            "production_hi_mt": _num(r.pred_production_hi_mt, 0),
-            "normal": _num(r.normal, 3), "normal_n_years": int(r.normal_n_years),
-            "pct": _pct(r.b3_yield, r.normal),
+            "production_lo_yield_only_mt": _num(r.pred_production_lo_mt, 0),
+            "production_hi_yield_only_mt": _num(r.pred_production_hi_mt, 0),
+            "normal_5y": _num(r.normal_5y, 3),
+            "normal_5y_n_years": int(r.normal_5y_n_years),
+            "pct": _pct(r.b3_yield, r.normal_5y),
             "conditions": {"rain_anom": _num(r.rain_anom, 1),
                            "rain_pct": _num(r.rain_pct, 1),
                            "ndvi_anom": _num(getattr(r, NDVI_COL), 3),
@@ -380,10 +470,42 @@ def build_forecast_json(forecasts: pd.DataFrame, table: pd.DataFrame,
             "flags": _flags(r.reporting_unit, b0_fallback=bool(_as_bool(
                 pd.Series([r.b0_fallback])).iloc[0]), area=r.predicted_area_ha,
                 area_level=r.area_fallback_level)}
+    hly = pd.to_numeric(f["history_last_year"], errors="coerce").dropna()
+    last = int(hly.max()) if len(hly) else None
     base.update(target_quarter=str(f["target_quarter"].iloc[0]),
                 forecast_ids=sorted(f["forecast_id"].astype(str).unique()),
-                data_vintage=max(f["data_vintage"].astype(str)), forecasts=out)
+                data_vintage=max(f["data_vintage"].astype(str)),
+                history_last_year=last, history_through=history_through(last),
+                forecasts=out)
     return base
+
+
+def history_year(year: Any) -> int | None:
+    v = _num(year)
+    return int(v) if v is not None else None
+
+
+def history_through(year: Any) -> str | None:
+    """Last PSA quarter of the forecast's refit history: "<history_last_year>Q4"."""
+    y = history_year(year)
+    return quarter_label(y, 4) if y is not None else None
+
+
+# --------------------------------------------------------------------- meta sources
+
+def rainfall_last_year(path: Path) -> int | None:
+    """Latest year with a non-null `rain_mm` in rainfall.parquet; None if absent/empty."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    r = pd.read_parquet(path, columns=["date", "rain_mm"]).dropna(subset=["rain_mm"])
+    return int(pd.to_datetime(r["date"]).dt.year.max()) if len(r) else None
+
+
+def build_sources(year: int) -> list[dict[str, str]]:
+    """SOURCES with the C3S attribution year filled in (`[{year}]` -> `[2026]`)."""
+    return [{k: v.replace("{year}", str(int(year))) for k, v in s.items()}
+            for s in SOURCES]
 
 
 # ---------------------------------------------------------------------- units.geojson
@@ -516,6 +638,23 @@ def _records(df: pd.DataFrame, cols: Sequence[str] | None = None,
     return out
 
 
+def with_history_through(rows: pd.DataFrame, forecasts: pd.DataFrame) -> pd.DataFrame:
+    """`rows` plus `history_through` ("YYYYQ4" from the forecast log's
+    `history_last_year`), matched on forecast_id, reporting_unit and crop; None if missing.
+    """
+    keys = ["forecast_id", "reporting_unit", "crop"]
+    out = rows.copy()
+    if (out.empty or forecasts.empty or "history_last_year" not in forecasts
+            or any(k not in out or k not in forecasts for k in keys)):
+        out["history_through"] = None
+        return out
+    h = forecasts[[*keys, "history_last_year"]].astype({k: str for k in keys})
+    h = h.drop_duplicates(keys, keep="last")
+    m = out[keys].astype(str).merge(h, on=keys, how="left")
+    out["history_through"] = [history_through(v) for v in m["history_last_year"]]
+    return out
+
+
 def build_live_accuracy_json(cfg: Config, forecasts: pd.DataFrame, table: pd.DataFrame,
                              now: datetime) -> dict[str, Any]:
     """Rows of live_accuracy.csv + per-crop summary.
@@ -542,7 +681,8 @@ def build_live_accuracy_json(cfg: Config, forecasts: pd.DataFrame, table: pd.Dat
         source = ("computed in memory by cropyield export; cropyield score has not run, "
                   "so no PSA first-seen values are recorded yet")
         scored_at = None
-    rows = scored.drop(columns=[c for c in ("scored_at_utc",) if c in scored])
+    rows = with_history_through(
+        scored.drop(columns=[c for c in ("scored_at_utc",) if c in scored]), forecasts)
     crop_sum = summary.loc[summary["level"] == "crop"] if len(summary) else summary
     keep = [c for c in ("basis", "crop", "n_quarters", "n", "status", "b3_mae", "b0_mae",
                         "b2_mae", "coverage80", "b3_vs_b2_mae_diff", "b3_vs_b2_ci_low",
@@ -608,6 +748,29 @@ def per_unit_errors(pred: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def production_range_coverage(pred: pd.DataFrame) -> pd.DataFrame:
+    """Back-test coverage of the shipped production range, per crop.
+
+    The range is pred_lo/hi_t_ha x predicted_area_ha (yield interval x last year's area,
+    as in forecasts.csv), so it ignores area error. Rows count when the range and the
+    PSA actual production exist. Columns: crop, model, n, coverage, below, above, years.
+    """
+    lo = pred["pred_lo_t_ha"] * pred["predicted_area_ha"]
+    hi = pred["pred_hi_t_ha"] * pred["predicted_area_ha"]
+    act = pred["actual_production_mt"]
+    ok = lo.notna() & hi.notna() & act.notna()
+    rows = []
+    for crop, idx in pred.loc[ok].groupby("crop", sort=True).groups.items():
+        a, l, h = act.loc[idx], lo.loc[idx], hi.loc[idx]
+        yrs = pred.loc[idx, "year"]
+        rows.append({"crop": crop, "model": str(pred.loc[idx, "model"].iloc[0]),
+                     "n": int(len(idx)), "coverage": float(((a >= l) & (a <= h)).mean()),
+                     "below": float((a < l).mean()), "above": float((a > h).mean()),
+                     "years": f"{int(yrs.min())}-{int(yrs.max())}"})
+    return pd.DataFrame(rows, columns=["crop", "model", "n", "coverage", "below", "above",
+                                       "years"])
+
+
 def build_findings(selection: pd.DataFrame, experiments: pd.DataFrame,
                    pred: pd.DataFrame, table: pd.DataFrame, results_md: str,
                    modis_start: int, figures: Sequence[str] = ()) -> dict[str, Any]:
@@ -667,6 +830,14 @@ def build_findings(selection: pd.DataFrame, experiments: pd.DataFrame,
                    "area forecast.")
 
     cov = interval_coverage(pred) if len(pred) else pd.DataFrame()
+    pcov = production_range_coverage(pred) if len(pred) else pd.DataFrame()
+    if len(pcov):
+        caveats.append("The production range is " + PRODUCTION_RANGE_NOTE + ", so it is "
+                       "narrower than an 80% range: in the back-test it held the PSA "
+                       "production in " + ", ".join(
+                           f"{r.coverage:.0%} of {r.crop} quarters (n={r.n})"
+                           for r in pcov.itertuples(index=False)) + ".")
+    caveats.append(HISTORY_RULE)
     counts = {"prediction_rows": int(len(pred)),
               "test_years": [int(pred["year"].min()), int(pred["year"].max())]
               if len(pred) else None,
@@ -693,6 +864,10 @@ def build_findings(selection: pd.DataFrame, experiments: pd.DataFrame,
                                           "mae_diff_ci_low", "mae_diff_ci_high"], 6),
         "models": _records(exp, [c for c in model_cols if c in exp], 6),
         "interval_coverage": _records(cov, digits=4) if len(cov) else [],
+        "production_range_coverage": {
+            "note": PRODUCTION_RANGE_NOTE,
+            "rows": _records(pcov, digits=4) if len(pcov) else []},
+        "forecast_history_note": HISTORY_RULE,
         "per_unit": _records(per_unit_errors(pred), digits=4) if len(pred) else [],
         "rain_shift": rain,
         "caveats": caveats,
@@ -757,34 +932,65 @@ def export_app(cfg: Config, app_dir: Path | None = None, now: datetime | None = 
                               [f.name for f in figs])
     qi = table["year"].astype(int) * 4 + table["quarter"].astype(int) - 1
     vintage_by_crop = {c: _qlabel(int(v)) for c, v in qi.groupby(table["crop"]).max().items()}
+    # C3S attribution year: latest year of rainfall data used, else the export year.
+    c3s_year = rainfall_last_year(paths.interim / "rainfall.parquet")
+    c3s_year_source = "latest year in data/interim/rainfall.parquet"
+    if c3s_year is None:
+        c3s_year, c3s_year_source = now.year, "export date (no rainfall data found)"
     models = {str(c): str(g.loc[g["selected"].astype(bool), "candidate"].iloc[0])
               for c, g in selection.groupby("crop") if g["selected"].astype(bool).any()}
     meta = {
         "generated_at": _stamp(now), "git_commit": git if git is not None else git_commit(),
         "data_vintage": _qlabel(int(qi.max())), "data_vintage_by_crop": vintage_by_crop,
         "latest_forecast_quarter": forecast["target_quarter"],
+        "forecast_history_last_year": forecast["history_last_year"],
+        "forecast_history_through": forecast["history_through"],
+        "labels": {"data_vintage": DATA_VINTAGE_LABEL,
+                   "forecast_history_through": HISTORY_LABEL},
         "latest_forecast_ids": forecast["forecast_ids"],
         "model": models,
         "recipe_version": (sorted(set(latest_forecast(forecasts)["recipe_version"]
                                       .astype(str))) if len(forecasts) else []),
         "definitions": {
-            "normal": f"mean PSA yield of the same unit, crop and quarter over years "
-                      f"{start_year}..Y-1 (null with fewer than {MIN_NORMAL_YEARS} years)",
-            "pct": "predicted (B3) yield vs normal, %",
+            "normal_5y": f"the last {NORMAL_WINDOW_YEARS} years' average: mean PSA yield "
+                         f"of the same unit, crop and quarter over the previous "
+                         f"{NORMAL_WINDOW_YEARS} years (Y-{NORMAL_WINDOW_YEARS}..Y-1); null "
+                         f"with fewer than {MIN_NORMAL_YEARS} of those years, e.g. for a "
+                         "newly regrouped unit",
+            "normal_5y_n_years": "number of years with a PSA yield in that 5-year window",
+            "pct": f"B3 forecast vs the average PSA yield for this quarter over the "
+                   f"previous {NORMAL_WINDOW_YEARS} years, % (vs the last "
+                   f"{NORMAL_WINDOW_YEARS} years' average)",
             "ndvi_anom": "MODIS NDVI peak minus its mean over earlier years (same unit, "
                          "crop, quarter)",
             "evi_anom": "MODIS EVI peak minus its mean over earlier years",
             "rain_anom": "growing-window rainfall minus the 1981-2000 ERA5 climatology, mm",
-            "rain_pct": "rain_anom as % of the climatology for the same window",
+            "rain_pct": "rain_anom as % of the 1981-2000 ERA5 climatology for the same "
+                        "window",
+            "data_vintage": f"{DATA_VINTAGE_LABEL}: the newest PSA quarter in the "
+                            "modeling table when the files were generated; not the "
+                            "history the forecast was fitted on (see history_through)",
+            "history_through": HISTORY_RULE,
+            "production_range": "production_lo_yield_only_mt to "
+                                "production_hi_yield_only_mt = the yield 80% range x the "
+                                "predicted area: " + PRODUCTION_RANGE_NOTE + ". Not an 80% "
+                                "range for production. Back-test coverage: " + (
+                                    "; ".join(f"{r['crop']} {r['coverage']:.0%} (n={r['n']})"
+                                              for r in findings["production_range_coverage"]
+                                              ["rows"]) or "not available"),
             "flags": {"combined_unit": "PSA reported several provinces together",
                       "b0_fallback": "no same-quarter value last year; B0 used the "
                                      "unit-quarter mean",
                       "no_area_forecast": "newly regrouped unit without area history; no "
                                           "production forecast",
                       "area_unit_mean": "no area last year; unit's mean area used",
-                      "outlier": "PSA value flagged as an outlier in Phase 1"},
+                      "outlier": "PSA value flagged as an outlier in Phase 1",
+                      "preliminary": PRELIMINARY_NOTE},
+            "preliminary_quarters": {c: [_qlabel(q) for q in sorted(v)]
+                                     for c, v in preliminary_quarters(table).items()},
             "area_note": AREA_NOTE, "conditions_note": CONDITIONS_NOTE},
-        "sources": SOURCES,
+        "sources": build_sources(c3s_year),
+        "c3s_attribution_year_source": c3s_year_source,
     }
     out = {"predictions.json": write_json(data_dir / "predictions.json", predictions),
            "forecast.json": write_json(data_dir / "forecast.json", forecast),

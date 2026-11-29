@@ -5,7 +5,7 @@ data/processed/
 *.tif
 *.zarr/
 
-# Trained models (rebuilt by `cropyield select`)
+# Trained models (rebuilt from the frozen recipes by `cropyield predictions`)
 models/*.joblib
 
 # Python / tooling
