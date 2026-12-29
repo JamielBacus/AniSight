@@ -78,6 +78,8 @@ test('all pages share the header, icon and one h1', () => {
     assert.equal(html.match(/aria-current="page"/g).length, 1, p);
     assert.match(html, /og:image" content="https:\/\/anisight-app\.vercel\.app\/assets\/share-card\.png"/, p);
     assert.match(html, /<a href="case-study\.html"/, p);
+    assert.ok(html.includes('Built by Jamiel Myles Bacus'), p);
+    assert.ok(html.includes('href="https://www.linkedin.com/in/jamiel-myles-bacus-49380b37a/"'), p);
   }
 });
 
@@ -92,6 +94,7 @@ test('case study: figures come from the data and the wording still holds', () =>
   const live = json('live_accuracy');
   const html = renderCaseStudy(findings, live);
   assert.doesNotMatch(html, /undefined|NaN|\[object/);
+  assert.equal(html.split('https://www.linkedin.com/in/jamiel-myles-bacus-49380b37a/').length - 1, 2, 'byline and contact link');
   assert.ok(html.includes(`I ran ${findings.headline.n_satellite_runs} models`));
   // Claims made in words: rewrite the page if one of these stops being true.
   assert.equal(findings.headline.satellite_improved, false);

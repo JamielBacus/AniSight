@@ -4,6 +4,8 @@ import { CROPS, CROP_LABELS, isNum, formatNumber, quarterLabel } from './format.
 import { esc, keyFiguresHTML, firstAwaitingQuarter, isScored } from './pages.js';
 
 const REPO = 'https://github.com/JamielBacus/AniSight';
+const AUTHOR = 'Jamiel Myles Bacus';
+const LINKEDIN = 'https://www.linkedin.com/in/jamiel-myles-bacus-49380b37a/';
 
 /** Plain name for a candidate in findings.selection. */
 function candidateLabel(r) {
@@ -39,7 +41,9 @@ export function renderCaseStudy(f, la) {
   const years = c.test_years ?? [];
   const prod = Object.fromEntries((f?.production_range_coverage?.rows ?? []).map((r) => [r.crop, r.coverage]));
   const pct = (v) => `${formatNumber(v * 100)}%`;
-  return `<p class="lead">I set out to forecast crop yields from satellite images. In my tests the
+  return `<p class="byline">By ${AUTHOR} · <a href="${LINKEDIN}" rel="noopener">LinkedIn</a> ·
+<a href="https://github.com/JamielBacus" rel="noopener">GitHub</a></p>
+<p class="lead">I set out to forecast crop yields from satellite images. In my tests the
 satellites didn't help, so I left them out and said so.</p>
 ${keyFiguresHTML(f)}
 <section aria-labelledby="problem"><h2 id="problem">The problem</h2>
@@ -87,6 +91,7 @@ JavaScript site on Vercel. I used AI coding assistants (Kiro and Claude) to help
 
 <section aria-labelledby="contact"><h2 id="contact">See the work or get in touch</h2>
 <ul class="contact-links">
+<li><a href="${LINKEDIN}" rel="noopener">Message me on LinkedIn</a></li>
 <li><a href="${REPO}" rel="noopener">Code and tests on GitHub</a></li>
 <li><a href="https://github.com/JamielBacus" rel="noopener">My GitHub profile</a></li>
 <li><a href="findings.html">Full results and limits</a></li>

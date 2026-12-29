@@ -308,6 +308,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 .fig { margin: 1rem 0; }
 .fig img { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
 .fig figcaption { font-size: .85rem; color: var(--muted); margin-top: .25rem; }
+.byline { color: var(--muted); margin-top: -.4rem; }
 .lead { font-size: 1.2rem; line-height: 1.4; }
 /* Case study: average error per method */
 .error-pair { display: grid; gap: .5rem 2.5rem; }
