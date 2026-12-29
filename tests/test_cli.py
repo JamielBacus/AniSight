@@ -4,11 +4,14 @@ from __future__ import annotations
 import pytest
 from typer.testing import CliRunner
 
+import cropyield.baseline_check
 import cropyield.boundaries
 import cropyield.features
 import cropyield.ground_truth
 import cropyield.models.evaluate
+import cropyield.psa_pipeline.run
 import cropyield.rainfall
+import cropyield.range_check
 import cropyield.satellite.modis
 import cropyield.satellite.sentinel2
 from cropyield.cli import app
@@ -23,6 +26,9 @@ MODULES = {
     "features": cropyield.features,
     "evaluate": cropyield.models.evaluate,
     "rainfall": cropyield.rainfall,
+    "baseline-check": cropyield.baseline_check,
+    "psa-pipeline": cropyield.psa_pipeline.run,
+    "range-check": cropyield.range_check,
 }
 
 

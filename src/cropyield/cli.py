@@ -2,8 +2,7 @@
 
 Each command forwards its options to the step module's `main(argv)`, so
 `cropyield <cmd>` and `python -m cropyield.<module>` behave the same. Step modules
-are imported inside the commands to keep `--help` fast. The PSA download stays
-`python -m cropyield.download_psa`.
+are imported inside the commands to keep `--help` fast.
 """
 from __future__ import annotations
 
@@ -46,6 +45,20 @@ def boundaries(
     """Fetch province boundaries and/or WorldCover cropland masks into data/interim."""
     from cropyield import boundaries as mod
     mod.main(_argv(config_dir=config_dir, step=step.value))
+
+
+@app.command("psa-pipeline")
+def psa_pipeline(
+    config_dir: Optional[str] = typer.Option(None, help=CONFIG_HELP),
+    accept_revisions: bool = typer.Option(
+        False, "--accept-revisions",
+        help="allow PSA to have rewritten a large share of past values"),
+    summary: Optional[str] = typer.Option(None, help="also append the summary to this file"),
+) -> None:
+    """Download PSA data, check it, and store it only if every check passes."""
+    from cropyield.psa_pipeline import run as mod
+    mod.main(_argv(config_dir=config_dir, summary=summary)
+             + (["--accept-revisions"] if accept_revisions else []))
 
 
 @app.command("ground-truth")
@@ -144,6 +157,33 @@ def evaluate(
     from cropyield.models import evaluate as mod
     mod.main(_argv(config_dir=config_dir, era=era.value,
                    models=models.value if models else None, feature_sets=feature_sets))
+
+
+@app.command("range-check")
+def range_check(
+    config_dir: Optional[str] = typer.Option(None, help=CONFIG_HELP),
+    psa_dir: Optional[str] = typer.Option(
+        None, help="folder with the PSA CSVs (default: data/raw/psa)"),
+    out_dir: Optional[str] = typer.Option(None, help="report folder (default: reports/)"),
+    app_data: Optional[str] = typer.Option(None, help="app data folder (default: app/data/)"),
+) -> None:
+    """Measure how often the 80% yield ranges held PSA's figure (PSA data only); write
+    reports/range_check.csv and .md, and app/data/ranges.json."""
+    from cropyield import range_check as mod
+    mod.main(_argv(config_dir=config_dir, psa_dir=psa_dir, out_dir=out_dir, app_data=app_data))
+
+
+@app.command("baseline-check")
+def baseline_check(
+    config_dir: Optional[str] = typer.Option(None, help=CONFIG_HELP),
+    psa_dir: Optional[str] = typer.Option(
+        None, help="folder with the PSA CSVs (default: data/raw/psa)"),
+    out_dir: Optional[str] = typer.Option(None, help="output folder (default: reports/)"),
+) -> None:
+    """Compare the shipped model with simple baselines and run the leakage checks
+    (PSA data only); write reports/baseline_check.csv and .md."""
+    from cropyield import baseline_check as mod
+    mod.main(_argv(config_dir=config_dir, psa_dir=psa_dir, out_dir=out_dir))
 
 
 @app.command()

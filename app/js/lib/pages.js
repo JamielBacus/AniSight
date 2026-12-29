@@ -219,6 +219,24 @@ Mean width ${formatYield(c.mean_width_t_ha)}.`);
 ${items.length ? `<ul>${items.map((t) => `<li>${t}</li>`).join('')}</ul>` : '<p>No interval data.</p>'}</section>`;
 }
 
+/** Coverage of the yield 80% range by area (ranges.json); empty when that file is missing. */
+export function areaCoverageHTML(ranges) {
+  const rows = Object.entries(ranges?.crops ?? {}).flatMap(([crop, c]) => Object.entries(c.areas ?? {})
+    .map(([area, a]) => `<tr><th scope="row">${esc(area)}</th><td>${esc(cropLabel(crop))}</td>
+<td>${formatNumber(a.tested)}</td><td>${formatNumber(a.held)}</td>
+<td>${formatShare(a.share)}${a.below_target ? ' (below goal)' : ''}</td></tr>`));
+  if (!rows.length) return '';
+  return `<section aria-labelledby="area-cov-title"><h2 id="area-cov-title">Where the yield range holds less often</h2>
+<p>${esc(ranges.method)} With so few quarters per area, some gaps from the
+${formatShare(ranges.target)} goal can be chance.</p>
+${tableBlockHTML(
+    `Back-test quarters where the 80% range held the PSA yield, by area (${esc(ranges.years)}).`,
+    `<tr><th scope="col">Area</th><th scope="col">Crop</th><th scope="col">Quarters tested</th>
+<th scope="col">Range held</th><th scope="col">Share</th></tr>`,
+    rows.join('\n'),
+  )}</section>`;
+}
+
 /** True for the findings caveat about the production range (shown in its own section). */
 const isProductionRangeCaveat = (s) => /production range/i.test(s);
 
@@ -311,7 +329,7 @@ export function countsHTML(f) {
 </section>`;
 }
 
-export function renderFindings(f) {
+export function renderFindings(f, ranges = null) {
   const cav = splitCaveats(f?.caveats);
   const other = cav.other.filter((s) => !/rain/i.test(s) && !isProductionRangeCaveat(s));
   return [
@@ -320,6 +338,7 @@ export function renderFindings(f) {
     satelliteSectionHTML(f),
     `<section aria-labelledby="why-title"><h2 id="why-title">Likely reasons satellites did not help</h2>${listHTML(f?.likely_reasons)}</section>`,
     coverageHTML(f),
+    areaCoverageHTML(ranges),
     productionRangeHTML(f),
     perUnitHTML(f),
     rainShiftHTML(f),

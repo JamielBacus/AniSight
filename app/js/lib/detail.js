@@ -383,6 +383,37 @@ export function vsLast5Sentence(pct, quarter, { subject = 'Forecast', nYears = n
   return `Compared with the last 5 years: ${NO_NORMAL_LABEL}, ${NO_NORMAL_REASON}${count}.`;
 }
 
+/**
+ * How often the 80% yield range held in the back-test (ranges.json), for one crop and
+ * area: { crop, area, limits, method }. Null when ranges.json is missing or has no such crop.
+ */
+export function rangeReliability(ranges, crop, unit) {
+  const c = ranges?.crops?.[crop];
+  if (!c || !isNum(c.share)) return null;
+  const share = (x) => `${formatNumber(x.held)} of ${formatNumber(x.tested)} past quarters `
+    + `(${formatNumber(x.share * 100)}%)`;
+  const goal = `${formatNumber(ranges.target * 100)}%`;
+  const years = String(ranges.years).replace('-', EN_DASH);
+  const a = c.areas?.[unit];
+  return {
+    crop: `The range aims to hold PSA's figure ${goal} of the time. In the back-test (${years}) it did so for ${crop} in ${share(c)}.`,
+    area: !a ? `${unit} has no past quarters to test the range on.`
+      : `For ${unit} it held ${share(a)}${a.below_target
+        ? `, below the ${goal} goal. Treat the range here as a rough guide.` : '.'}`,
+    limits: c.limits ?? [],
+    method: ranges.method ?? null,
+  };
+}
+
+/**
+ * "PSA data last updated 29 Oct 2026." Null unless ranges.json was made from the same PSA
+ * data as the forecast (`dataVintage`), so an old file cannot show a wrong date.
+ */
+export function psaUpdatedSentence(ranges, dataVintage) {
+  if (!ranges?.psa_updated || ranges.psa_data_through !== dataVintage) return null;
+  return `PSA data last updated ${formatDate(ranges.psa_updated)}.`;
+}
+
 /** Back-test sentence for a historical quarter: actual vs B3 out-of-fold and its range. */
 export function backtestSentence(row) {
   if (!row) return null;

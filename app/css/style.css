@@ -161,6 +161,7 @@ button:disabled { color: #8a8a8a; cursor: not-allowed; }
 .fc-list dd { margin: 0 0 .3rem; }
 .note { font-size: .85rem; color: var(--muted); }
 .cond-list, .flag-list { margin: .3rem 0; padding-left: 1.1rem; }
+.limit-list { margin: .3rem 0; padding-left: 1.1rem; }
 .flag-list { list-style: none; padding-left: 0; }
 .flag-list li { margin: .25rem 0; }
 .flag-mark { font-weight: 700; }

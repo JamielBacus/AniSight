@@ -5,6 +5,9 @@ The OpenSTAT web pages sit behind a Cloudflare check, but the PXWeb JSON API at
 picks the wanted provinces/crops/periods by their labels (so it keeps working if PSA
 renumbers the codes), downloads the data as JSON-stat (v1) and saves tidy CSVs.
 
+For normal updates use `cropyield psa-pipeline`, which checks the data before storing it.
+Running this module directly writes the CSVs without any checks.
+
 Usage:
     python -m cropyield.download_psa            # Davao Region, all years, quarters
     python -m cropyield.download_psa --out data/raw/psa
@@ -137,33 +140,46 @@ def check_cube(ds: dict, query: dict) -> None:
             "send it to Claude to diagnose.")
 
 
+def fetch_table(session: requests.Session, name: str) -> tuple[bytes, dict]:
+    """Raw response bytes for one of TABLES, and the query that produced them."""
+    table, _ = TABLES[name]
+    print(f"[{name}] fetching table info ...", flush=True)
+    meta = _request(session, "GET", API + table).json()
+    print(f"[{name}] {meta['title']}")
+    query = build_query(meta)
+    print(f"[{name}] downloading data ...", flush=True)
+    r = _request(session, "POST", API + table, data=json.dumps(query),
+                 headers={"Content-Type": "application/json"}, timeout=(10, 120))
+    time.sleep(1)  # be polite to the server
+    return r.content, query
+
+
+def read_response(content: bytes) -> dict:
+    """The dataset in a raw response, with `id` and `size` at the top level."""
+    ds = json.loads(content.decode("utf-8-sig"))
+    if "dataset" in ds:  # JSON-stat v1 wrapper: id/size live under "dimension"
+        ds = ds["dataset"]
+        ds.setdefault("id", ds["dimension"].get("id"))
+        ds.setdefault("size", ds["dimension"].get("size"))
+    return ds
+
+
 def download(out_dir: Path) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     written = {}
     with requests.Session() as s:
         s.headers.update(HEADERS)
-        for name, (table, value_name) in TABLES.items():
-            print(f"[{name}] fetching table info ...", flush=True)
-            meta = _request(s, "GET", API + table).json()
-            print(f"[{name}] {meta['title']}")
-            query = build_query(meta)
-            print(f"[{name}] downloading data ...", flush=True)
-            r = _request(s, "POST", API + table, data=json.dumps(query),
-                         headers={"Content-Type": "application/json"}, timeout=(10, 120))
+        for name, (_, value_name) in TABLES.items():
+            content, query = fetch_table(s, name)
             raw = out_dir / f"_raw_{name}_response.json"
-            raw.write_bytes(r.content)
-            ds = json.loads(r.content.decode("utf-8-sig"))
-            if "dataset" in ds:  # JSON-stat v1 wrapper: id/size live under "dimension"
-                ds = ds["dataset"]
-                ds.setdefault("id", ds["dimension"].get("id"))
-                ds.setdefault("size", ds["dimension"].get("size"))
+            raw.write_bytes(content)
+            ds = read_response(content)
             check_cube(ds, query)
             df = tidy(jsonstat2_to_frame(ds, value_name), value_name)
             path = out_dir / f"palay_corn_{name}.csv"
             df.to_csv(path, index=False)
             print(f"[{name}] {len(df):,} rows, {df[value_name].isna().sum():,} missing -> {path}")
             written[name] = path
-            time.sleep(1)  # be polite to the server
     return written
 
 

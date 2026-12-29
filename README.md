@@ -1,127 +1,76 @@
-# Satellite Crop Yield Estimator — Mindanao
+# AniSight: rice and corn yield forecasts for the Davao Region
 
-Province-level rice (palay) and corn yield estimation for Davao Region from MODIS and
-Sentinel-2 vegetation indices, validated against PSA statistics.
+**Live site:** https://anisight-app.vercel.app
 
-## Setup
+## Question
+Can we estimate a province's rice (palay) and corn yield before the Philippine Statistics
+Authority (PSA) publishes it, and say honestly how sure we are?
+
+## Data
+- **Used in the forecast:** PSA's quarterly production and harvested area, 1987 to Q3 2026,
+  for five provinces and Davao City. Yield is production divided by area.
+- **Tested, then left out:** MODIS and Sentinel-2 satellite greenness, and ERA5 rainfall.
+  None of the 28 model runs using them clearly beat a simple average with a trend, and 22
+  were clearly worse. The site shows them as background only.
+
+A [data pipeline](docs/RUNBOOK.md#psa-data-pipeline) keeps every PSA version it downloads
+and stores nothing if a check fails.
+
+## Method
+The forecast blends two simple estimates: the same quarter last year, and the area's
+long-run average with a trend. The 80% range comes from the model's own past errors.
+
+Every test year from 2012 to 2026 is predicted using earlier years only. As a leakage check,
+I scrambled all data from the test year onwards: 0 of 618 predictions changed.
+
+## Baseline comparison
+Average error in tonnes per hectare (lower is better), on quarters where the area has at
+least 3 of the previous 5 years of data:
+
+| | Palay 2012–2026 | Palay 2021–2026 | Corn 2012–2026 | Corn 2021–2026 |
+|---|---|---|---|---|
+| **AniSight** | **0.228** | **0.181** | **0.154** | 0.123 |
+| Same quarter last year | 0.254 | 0.193 | 0.167 | **0.116** |
+| Average of previous 5 years | 0.231 | 0.210 | 0.172 | 0.142 |
+| Average of all earlier years | 0.287 | 0.273 | 0.216 | 0.239 |
+| Quarters tested | 265 | 93 | 265 | 93 |
+
+- **Against last year's yield:** clearly better for palay over all years. For corn, and for
+  both crops since 2021, there is no clear difference.
+- **Against the 5-year average:** no clear difference over all years, better since 2021.
+- **Against the all-years average:** clearly better throughout.
+
+## Results
+- **Typical error**, on all 309 test quarters per crop: 6.7% for palay and 10.5% for corn.
+- **80% range**, 2015–2026: it held PSA's figure in 82% of palay quarters (203 of 249) and
+  84% of corn quarters (210 of 249).
+
+## Where it fails
+- **Sudden shocks.** It uses past yields only, so it cannot see this season's typhoons,
+  drought or pests. In the worst years the range held 12 of 20 palay quarters (2016) and 11
+  of 20 corn quarters (2015).
+- **Some areas.** The palay range held 71% of the time in Davao Occidental and 64% in Davao
+  del Sur, though with few quarters to judge by.
+- **Total production.** That range assumes last year's harvested area and held only 56% of
+  the time for palay and 69% for corn.
+- **Hindsight.** I chose the blend after seeing the test years. The clean test is still
+  open: 12 forecasts for Q4 2026, logged on 26 November 2026, before PSA's release.
+
+## What decision it supports
+It gives a provincial agriculture planner an early yield figure to plan with, and helps them
+choose which areas to check first when field reports fall outside the range. It is not
+suited to insurance payouts, single farms or commitments on total production.
+
+## Run it
+Needs Python 3.11 or newer. This downloads the PSA data and rebuilds the comparison and
+range results above:
 ```bash
-conda env create -f environment.yml
-conda activate cropyield
-pytest
+python -m pip install -e . pandas pyarrow pyyaml requests typer scikit-learn
+cropyield psa-pipeline
+cropyield baseline-check    # reports/baseline_check.md
+cropyield range-check       # reports/range_check.md
+python -m http.server -d app 8000    # the site, at http://localhost:8000
 ```
-### Fresh clone: rebuild the git-ignored model files
-`data/processed/` and `models/*.joblib` are not in git. After building the data
-(`cropyield boundaries`, `ground-truth`, `modis`, `rainfall`, `features`; see the
-runbook below), rebuild the out-of-fold predictions and the model bundles from the
-frozen recipes before `forecast`, `score` or `export`:
-```bash
-conda run -n cropyield cropyield predictions
-```
-This does not re-run model selection and does not touch `reports/selection.csv` or
-`reports/experiments.csv`.
-
-## Data you download manually
-PSA OpenSTAT exports for palay and corn (production, area harvested, by province and
-quarter) go into `data/raw/psa/`. See `data/README.md`.
-
-## Roadmap
-1. **Phase 1, data pipeline** — `.kiro/specs/phase-1-data-pipeline/`
-2. **Phase 2, modeling** — baselines, seasonal features, time-based validation
-3. **Phase 3, demo** — map + per-province forecast web app
-
-## Live site
-AniSight: `https://anisight-app.vercel.app` (fill in after the first deploy).
-
-The site is the static folder `app/`. It reads only `app/data/*.json`, which
-`cropyield export` writes.
-- `index.html`: map of the B3 yield forecast per reporting unit (palay or corn, any
-  quarter) as % vs the last 5 years' average for that unit and quarter, plus a province panel with
-  history, the latest forecast with its 80% range, and rainfall/greenness conditions
-  vs normal (context, not used in the forecast).
-- `findings.html`: Phase 2 results. Satellite and rainfall features did not beat the
-  baselines; selection table and caveats.
-- `accuracy.html`: each logged forecast against the PSA figure once PSA publishes it
-  ("awaiting PSA release" until then).
-- `about.html`: data sources, licences and attribution.
-
-Preview locally with `python -m http.server -d app 8000` and open http://localhost:8000.
-
-## Quarterly update runbook
-Run from the repo root. The model recipes are frozen (Phase 2 selection, B3 for both
-crops); do **not** run `cropyield select` each quarter. Re-running it re-does model
-selection after seeing new results, which resets the live test. `cropyield predictions`
-(step 4) refits the frozen recipes on the new data instead.
-
-1. **When PSA publishes a new quarter**, load it:
-   ```bash
-   conda run -n cropyield python -m cropyield.download_psa
-   conda run -n cropyield cropyield ground-truth
-   ```
-2. **Refresh context data (optional, long downloads).** First set `dates.end` in
-   `configs/pipeline.yaml` to the last day of the newest quarter. All three resume from
-   their caches under `data/interim/`, so re-running after an interruption is safe.
-   ```bash
-   conda run -n cropyield cropyield modis
-   conda run -n cropyield cropyield sentinel2
-   conda run -n cropyield cropyield rainfall
-   ```
-3. **Rebuild the feature table.** `score` and `forecast` read
-   `data/processed/features.parquet`, so this is needed even if step 2 was skipped.
-   ```bash
-   conda run -n cropyield cropyield features
-   ```
-4. **Rebuild predictions and model bundles from the frozen recipes**, so the site's
-   history and the bundles include the new release (no model selection):
-   ```bash
-   conda run -n cropyield cropyield predictions
-   ```
-5. **Score earlier forecasts** against the new release:
-   ```bash
-   conda run -n cropyield cropyield score
-   ```
-   The first `score` run that sees a PSA quarter stamps its "first seen" values in
-   `reports/psa_first_seen.csv` permanently. Run it only after step 1 has loaded the
-   release, and before forecasting the next quarter.
-6. **After the next quarter ends** (before PSA publishes it), log the forecast:
-   ```bash
-   conda run -n cropyield cropyield forecast --quarter 2027Q1   # the quarter just ended
-   ```
-   The command refuses quarters PSA has already published. `--backfill` overrides this
-   and marks the rows as backfill; they are never counted in live accuracy.
-   A forecast for a quarter in year Y is fitted on PSA history through (Y-1)Q4 (the
-   back-test rule, so the 80% ranges stay calibrated); it is logged as
-   `history_last_year` and shown on the site.
-7. **Export the site data and check it:**
-   ```bash
-   conda run -n cropyield cropyield export
-   conda run -n cropyield python -m pytest -q
-   node --test 'app/tests/*.test.mjs'
-   du -ch app/data/* | tail -1        # must stay under 1.5 MB
-   ```
-8. **Publish:** commit the updated `reports/` and `app/` files and push to `main`.
-   Vercel redeploys on every push.
-   ```bash
-   git add reports/ app/
-   git commit -m "Data update: PSA <quarter>, forecast <next quarter>"
-   git push
-   ```
-
-## Deploying on Vercel
-One-time setup in the Vercel dashboard. No environment variables, secrets or build step
-are needed. `app/vercel.json` sets cache and security headers.
-1. On https://vercel.com/new, connect GitHub and import `JamielBacus/AniSight`.
-2. On the configure page, set **Root Directory** to `app`.
-3. Set **Framework Preset** to **Other**.
-4. Under **Build and Output Settings**, leave **Build Command** empty (no build step),
-   leave **Output Directory** at the default (`.`, the root directory, because `app/`
-   has no `public/` folder), and leave **Install Command** empty (no `package.json`).
-5. Add no environment variables. Click **Deploy**.
-6. Copy the production URL into "Live site" above.
-
-After that, every push to `main` deploys to production and other branches get preview
-URLs. `app/data/` is committed; it is outside the git-ignored top-level `data/` folder.
-
-## Working with Kiro
-- Steering: `.kiro/steering/` (product, tech, structure always load; ml-rules loads for model code)
-- Subagents: `.kiro/agents/` — satellite-data, ground-truth, modeler, critic
-- Open `tasks.md` in the Phase 1 spec and click **Start task** on each item.
+The satellite tests need the full setup and long downloads: see the
+[runbook](docs/RUNBOOK.md), which also covers quarterly updates and deployment. Their results
+are in [reports/phase2_results.md](reports/phase2_results.md).

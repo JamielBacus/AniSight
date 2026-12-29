@@ -10,7 +10,11 @@ async function getJSON(path) {
 }
 
 const PAGES = {
-  findings: { files: ['data/findings.json'], render: ([f]) => renderFindings(f) },
+  findings: {
+    files: ['data/findings.json'],
+    optional: ['data/ranges.json'],
+    render: ([f, ranges]) => renderFindings(f, ranges),
+  },
   accuracy: {
     files: ['data/live_accuracy.json', 'data/meta.json'],
     render: ([la, meta]) => renderAccuracy(la, meta),
@@ -23,7 +27,10 @@ async function main() {
   const out = document.getElementById('content');
   if (!page || !out) return;
   try {
-    const data = await Promise.all(page.files.map(getJSON));
+    const data = await Promise.all([
+      ...page.files.map(getJSON),
+      ...(page.optional ?? []).map((p) => getJSON(p).catch(() => null)),
+    ]);
     out.innerHTML = page.render(data);
     out.removeAttribute('aria-busy');
     const vintage = document.getElementById('vintage');

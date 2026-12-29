@@ -1,0 +1,47 @@
+crop,scope,group,tested,held,coverage,mean_width_t_ha,model
+corn,all,2015-2026,249,210,0.843373,0.597178,B3
+palay,all,2015-2026,249,203,0.815261,0.844122,B3
+corn,period,2015-2020,128,104,0.812500,0.604297,B3
+corn,period,2021-2026,121,106,0.876033,0.589648,B3
+palay,period,2015-2020,128,101,0.789062,0.852134,B3
+palay,period,2021-2026,121,102,0.842975,0.835647,B3
+corn,area,Davao City,30,26,0.866667,0.771616,B3
+corn,area,Davao Occidental,31,28,0.903226,0.582808,B3
+corn,area,Davao Oriental,47,42,0.893617,0.439025,B3
+corn,area,Davao de Oro,47,40,0.851064,0.640435,B3
+corn,area,Davao del Norte,47,41,0.872340,0.595090,B3
+corn,area,Davao del Sur,14,12,0.857143,0.583603,B3
+corn,area,Davao del Sur+Davao City,17,12,0.705882,0.681777,B3
+corn,area,Davao del Sur+Davao Occidental,16,9,0.562500,0.563581,B3
+palay,area,Davao City,30,24,0.800000,0.708106,B3
+palay,area,Davao Occidental,31,22,0.709677,0.644080,B3
+palay,area,Davao Oriental,47,42,0.893617,0.906618,B3
+palay,area,Davao de Oro,47,38,0.808511,0.856647,B3
+palay,area,Davao del Norte,47,44,0.936170,0.869233,B3
+palay,area,Davao del Sur,14,9,0.642857,0.948103,B3
+palay,area,Davao del Sur+Davao City,17,13,0.764706,0.948420,B3
+palay,area,Davao del Sur+Davao Occidental,16,11,0.687500,0.990796,B3
+corn,year,2015,20,11,0.550000,0.504527,B3
+corn,year,2016,20,14,0.700000,0.542265,B3
+corn,year,2017,20,13,0.650000,0.564682,B3
+corn,year,2018,20,19,0.950000,0.697541,B3
+corn,year,2019,24,24,1.000000,0.676823,B3
+corn,year,2020,24,23,0.958333,0.621914,B3
+corn,year,2021,20,16,0.800000,0.583331,B3
+corn,year,2022,20,19,0.950000,0.594853,B3
+corn,year,2023,20,19,0.950000,0.591805,B3
+corn,year,2024,20,19,0.950000,0.596790,B3
+corn,year,2025,23,18,0.782609,0.588306,B3
+corn,year,2026,18,15,0.833333,0.582264,B3
+palay,year,2015,20,16,0.800000,0.834870,B3
+palay,year,2016,20,12,0.600000,0.837450,B3
+palay,year,2017,20,17,0.850000,0.880551,B3
+palay,year,2018,20,17,0.850000,0.865315,B3
+palay,year,2019,24,18,0.750000,0.851835,B3
+palay,year,2020,24,21,0.875000,0.844392,B3
+palay,year,2021,20,13,0.650000,0.832058,B3
+palay,year,2022,20,19,0.950000,0.904279,B3
+palay,year,2023,20,20,1.000000,0.861443,B3
+palay,year,2024,20,18,0.900000,0.830892,B3
+palay,year,2025,23,19,0.826087,0.781366,B3
+palay,year,2026,18,13,0.722222,0.809353,B3

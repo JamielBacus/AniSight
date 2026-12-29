@@ -24,7 +24,7 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => (
 export function describeRow(r, quarter) {
   const lines = [`<strong>${escapeHtml(r.unit)}</strong>`];
   if (r.kind === 'forecast') {
-    lines.push(`Forecast ${formatYield(r.value)} (likely ${formatRange(r.lo, r.hi, { unit: false })})`);
+    lines.push(`Forecast ${formatYield(r.value)} (80% range ${formatRange(r.lo, r.hi, { unit: false })})`);
   } else {
     lines.push(`Back-test forecast ${formatYield(r.value)}`);
     lines.push(`PSA actual ${formatYield(r.actual)}${r.flags.includes('preliminary') ? ' (preliminary)' : ''}`);

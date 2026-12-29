@@ -1,0 +1,53 @@
+# Weekly check for new PSA palay and corn figures.
+#
+# Downloads the data, runs every pipeline check and keeps the result as a run artifact.
+# It does not commit, push or deploy: `contents: read` means it cannot change the repo.
+# A failed check or an unreachable PSA site fails the run, and GitHub emails the owner.
+# No secrets are needed; PSA's OpenSTAT API is public.
+name: PSA data check
+
+on:
+  schedule:
+    - cron: "23 2 * * 1" # Mondays 02:23 UTC = 10:23 in Manila
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: psa-data
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: python -m pip install -e . pandas pyarrow pyyaml requests typer pytest
+      - name: Test the pipeline
+        run: python -m pytest -q tests/test_psa_pipeline.py tests/test_download_psa.py tests/test_ground_truth.py
+      - name: Download, check and store
+        run: cropyield psa-pipeline --summary "$GITHUB_STEP_SUMMARY"
+      - name: Say if there are new figures
+        run: |
+          if [ -n "$(git status --porcelain -- data/store)" ]; then
+            msg="PSA has figures that are not in the repo yet. Run 'cropyield psa-pipeline' locally, then follow the quarterly steps in docs/RUNBOOK.md."
+            echo "::notice title=New PSA data::$msg"
+            printf '\n**%s**\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep the raw download, history and check log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: psa-data-${{ github.run_id }}
+          path: |
+            data/raw/psa/snapshots/
+            data/interim/psa_checks.csv
+            data/store/
+          if-no-files-found: ignore
+          retention-days: 90

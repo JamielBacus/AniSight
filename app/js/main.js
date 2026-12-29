@@ -6,9 +6,9 @@ import { createMap } from './map.js';
 import { createPanel } from './panel.js';
 import {
   CROPS, CROP_LABELS, availableQuarters, rowsForQuarter, parseHash, buildHash, resolveState,
-  quarterLabel, formatYield, vsLast5Short, historyVintageSentence,
+  quarterLabel, formatYield, formatRange, isNum, vsLast5Short, historyVintageSentence,
 } from './lib/format.js';
-import { noNormalRegroupNote } from './lib/detail.js';
+import { noNormalRegroupNote, psaUpdatedSentence, rangeReliability } from './lib/detail.js';
 
 const DEFAULT_CROP = 'palay';
 
@@ -30,7 +30,7 @@ async function getJSON(path) {
 }
 
 async function loadData() {
-  const [meta, forecast, predictions, units, findings] = await Promise.all([
+  const [meta, forecast, predictions, units, findings, ranges] = await Promise.all([
     getJSON('data/meta.json'),
     getJSON('data/forecast.json'),
     getJSON('data/predictions.json'),
@@ -38,12 +38,14 @@ async function loadData() {
     // Optional: only the production-range back-test coverage is used here; the panel
     // falls back to meta.definitions.production_range if this fails.
     getJSON('data/findings.json').catch(() => null),
+    // Optional: how often the 80% ranges held (cropyield range-check).
+    getJSON('data/ranges.json').catch(() => null),
   ]);
-  return { meta, forecast, predictions, units, findings };
+  return { meta, forecast, predictions, units, findings, ranges };
 }
 
 function main(data) {
-  const { meta, forecast, predictions, units, findings } = data;
+  const { meta, forecast, predictions, units, findings, ranges } = data;
   const els = {
     crop: document.getElementById('crop'),
     quarter: document.getElementById('quarter'),
@@ -53,6 +55,7 @@ function main(data) {
     list: document.getElementById('unit-list'),
     vintage: document.getElementById('vintage'),
     selected: document.getElementById('selected-unit'),
+    rangeNote: document.getElementById('range-note'),
   };
 
   const quartersFor = (crop) => availableQuarters(predictions, forecast, crop);
@@ -85,7 +88,7 @@ function main(data) {
   });
 
   createPanel(document.getElementById('panel'), {
-    meta, forecast, predictions, units, findings,
+    meta, forecast, predictions, units, findings, ranges,
     onClose: () => go({ ...state, unit: null }, { user: true }),
   });
 
@@ -94,6 +97,14 @@ function main(data) {
     els.quarter.replaceChildren(...qs.map((q) => new Option(
       q === forecast.target_quarter ? `${quarterLabel(q)} (forecast)` : quarterLabel(q), q,
     )));
+  }
+
+  function renderRangeNote() {
+    const rel = rangeReliability(ranges, state.crop, null);
+    els.rangeNote.hidden = !rel;
+    if (!rel) return;
+    els.rangeNote.textContent = ['Brackets show the 80% range.', rel.crop, rel.limits[0],
+      psaUpdatedSentence(ranges, forecast.data_vintage ?? meta.data_vintage)].filter(Boolean).join(' ');
   }
 
   function renderList(rows) {
@@ -107,11 +118,12 @@ function main(data) {
       b.dataset.unit = r.unit;
       const pct = vsLast5Short(r.pct, r.naNote);
       const prelim = r.flags.includes('preliminary') ? ' (preliminary)' : '';
+      const range = isNum(r.lo) && isNum(r.hi) ? ` (${formatRange(r.lo, r.hi, { unit: false })})` : '';
       b.innerHTML = '<span class="unit-name"></span><span class="unit-val"></span>';
       b.querySelector('.unit-name').textContent = r.unit;
       b.querySelector('.unit-val').textContent = r.kind === 'forecast'
-        ? `Forecast ${formatYield(r.value)} · ${pct}`
-        : `Back-test ${formatYield(r.value)} · ${pct} · PSA actual ${formatYield(r.actual)}${prelim}`;
+        ? `Forecast ${formatYield(r.value)}${range} · ${pct}`
+        : `Back-test ${formatYield(r.value)}${range} · ${pct} · PSA actual ${formatYield(r.actual)}${prelim}`;
       b.addEventListener('click', () => go({ ...state, unit: r.unit === state.unit ? null : r.unit }, { user: true }));
       li.append(b);
       return li;
@@ -163,6 +175,7 @@ function main(data) {
     // Keep keyboard focus on the same list button across re-renders.
     const focusedUnit = document.activeElement?.closest?.('.unit-btn')?.dataset.unit ?? null;
     renderList(current.rows);
+    renderRangeNote();
     if (focusedUnit !== null) {
       els.list.querySelector(`.unit-btn[data-unit="${CSS.escape(focusedUnit)}"]`)?.focus();
     }

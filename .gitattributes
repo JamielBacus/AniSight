@@ -1,0 +1,2 @@
+# Appended to by the PSA pipeline on Windows and Linux; keep one line ending
+data/store/*.csv text eol=lf

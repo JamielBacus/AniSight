@@ -6,7 +6,8 @@ import { CROP_LABELS, quarterLabel, parseQuarter, historyVintageSentence } from 
 import {
   buildChartSeries, chartTableRows, chartSummary, flagMessages, forecastFlags,
   conditionsLines, regroupNotes, forecastCard, backtestSentence, partialWindowFlag,
-  vsLast5Sentence, productionCoverageText, noNormalRegroupNote,
+  vsLast5Sentence, productionCoverageText, noNormalRegroupNote, rangeReliability,
+  psaUpdatedSentence,
 } from './lib/detail.js';
 
 // Okabe-Ito palette (colour-blind safe); every series also differs by line/point style.
@@ -37,7 +38,7 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-export function createPanel(el, { meta, forecast, predictions, units, findings = null, onClose }) {
+export function createPanel(el, { meta, forecast, predictions, units, findings = null, ranges = null, onClose }) {
   const features = units.features;
   const definitions = meta?.definitions ?? {};
   const toggles = { b0: false, b2: false }; // B0/B2 off by default, kept across units
@@ -142,8 +143,12 @@ export function createPanel(el, { meta, forecast, predictions, units, findings =
         : 'No live forecast for this unit.'));
       return sec;
     }
-    sec.append(
+    const rel = rangeReliability(ranges, openCrop, openUnit);
+    const updated = psaUpdatedSentence(ranges, fRow.data_vintage ?? forecast.data_vintage);
+    // append() would print a missing (null) line as the word "null", so drop those first.
+    sec.append(...[
       h('p', { class: 'fc-yield' }, h('strong', {}, 'Yield: '), card.yieldText),
+      rel ? h('p', {}, `${rel.crop} ${rel.area}`) : null,
       h('p', {}, card.vsNormal),
       h('dl', { class: 'fc-list' },
         h('dt', {}, 'Harvested area'), h('dd', {}, card.area),
@@ -155,11 +160,15 @@ export function createPanel(el, { meta, forecast, predictions, units, findings =
         historyThrough: fRow.history_through ?? forecast.history_through,
         dataVintage: fRow.data_vintage ?? forecast.data_vintage,
         labels: meta?.labels,
-      })}`),
+      })}${updated ? ` ${updated}` : ''}`),
+      rel?.limits.length ? h('details', { open: true },
+        h('summary', {}, 'Known limits of this range'),
+        h('ul', { class: 'limit-list' }, rel.limits.map((t) => h('li', {}, t))),
+        rel.method ? h('p', { class: 'note' }, rel.method) : null) : null,
       forecast.history_note ? h('details', {},
         h('summary', {}, 'Why this history?'),
         h('p', { class: 'note' }, forecast.history_note)) : null,
-    );
+    ].filter(Boolean));
     return sec;
   }
 

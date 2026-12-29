@@ -6,7 +6,8 @@ fileMatchPattern: ["app/**", "src/cropyield/export.py"]
 # AniSight app conventions
 
 - The site is static: `app/` is served as-is by Vercel (Root Directory = `app`).
-- Data contract: the files in `app/data/` are produced only by `cropyield export`. If a
+- Data contract: the files in `app/data/` are produced only by `cropyield export`
+  (and `ranges.json` by `cropyield range-check`). If a
   page needs a new field, extend `export.py` and its tests; don't derive it in JavaScript.
 - Product framing: AniSight is an early-warning monitor. The forecast is B3 (blend of
   "same quarter last year" and "average + trend"). Satellite and rainfall data are shown as
