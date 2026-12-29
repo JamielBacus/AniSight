@@ -26,12 +26,12 @@ export function describeRow(r, quarter) {
   if (r.kind === 'forecast') {
     lines.push(`Forecast ${formatYield(r.value)} (80% range ${formatRange(r.lo, r.hi, { unit: false })})`);
   } else {
-    lines.push(`Back-test forecast ${formatYield(r.value)}`);
-    lines.push(`PSA actual ${formatYield(r.actual)}${r.flags.includes('preliminary') ? ' (preliminary)' : ''}`);
+    lines.push(`Estimate ${formatYield(r.value)}${r.lo === null || r.hi === null ? '' : ` (80% range ${formatRange(r.lo, r.hi, { unit: false })})`}`);
+    lines.push(`PSA figure ${formatYield(r.actual)}${r.flags.includes('preliminary') ? ' (preliminary)' : ''}`);
   }
   const words = vsLast5Words(r.pct, quarter);
   lines.push(words
-    ? `${r.kind === 'forecast' ? 'Forecast' : 'Back-test'} ${words}`
+    ? `${r.kind === 'forecast' ? 'Forecast' : 'Estimate'} ${words}`
     : `vs last 5 years: ${NO_NORMAL_LABEL}, ${NO_NORMAL_REASON}`
       + (r.naNote ? ` (${escapeHtml(r.naNote)})` : ''));
   if (r.flags.includes('combined_unit')) lines.push('PSA reported these provinces together');
@@ -115,23 +115,18 @@ export function createMap(el, { meta, onSelect, legendEl }) {
         // Permanent value label: colour is never the only cue.
         const label = r.pct === null ? 'n/a' : formatPct(r.pct);
         const bg = colorForPct(r.pct);
-        lyr.labelMarker = L.marker(lyr.getBounds().getCenter(), {
+        lyr.labelMarker = L.marker(labelPoint(lyr), {
           interactive: false,
           keyboard: false,
           icon: L.divIcon({
             className: 'unit-label',
-            html: `<span style="background:${bg};color:${textColorOn(bg)}">${escapeHtml(label)}</span>`,
+            html: `<span style="background:${bg};color:${textColorOn(bg)}"><b>${escapeHtml(r.unit)}</b>${escapeHtml(label)}</span>`,
             iconSize: null,
           }),
         });
       },
     }).addTo(map);
-    // Labels placed at a point inside the polygon when the bounds centre falls outside.
-    for (const lyr of layersByUnit.values()) {
-      const c = lyr.getBounds().getCenter();
-      if (!containsPoint(lyr, c)) lyr.labelMarker.setLatLng(interiorPoint(lyr));
-      lyr.labelMarker.addTo(layer);
-    }
+    for (const lyr of layersByUnit.values()) lyr.labelMarker.addTo(layer);
     if (!map._anisightFitted && rows.length) {
       map.fitBounds(layer.getBounds(), { padding: [8, 8] });
       map._anisightFitted = true;
@@ -160,7 +155,7 @@ function addLegend(div) {
   if (!div) return;
   const ticks = legendTicks(PCT_CLAMP);
   div.innerHTML = `
-      <p class="legend-title" id="legend-title">B3 forecast vs the last 5 years' average</p>
+      <p class="legend-title" id="legend-title">Forecast vs the last 5 years' average</p>
       <div class="legend-bar" style="background:${legendGradient()}" aria-hidden="true"></div>
       <div class="legend-ticks" aria-hidden="true">${ticks.map((t) => `<span>${t.label}</span>`).join('')}</div>
       <div class="legend-ends" aria-hidden="true"><span>below average</span><span>above average</span></div>
@@ -190,14 +185,37 @@ function inRing(pt, ring) {
   return inside;
 }
 
-function containsPoint(lyr, pt) {
-  return rings(lyr).some((r) => inRing(pt, r));
+/** Squared distance from a point to a segment, with longitude scaled to match latitude. */
+function distSq(pt, a, b, kx) {
+  const [px, py] = [(pt.lng - a.lng) * kx, pt.lat - a.lat];
+  const [dx, dy] = [(b.lng - a.lng) * kx, b.lat - a.lat];
+  const len = dx * dx + dy * dy;
+  const t = len ? Math.max(0, Math.min(1, (px * dx + py * dy) / len)) : 0;
+  return (px - t * dx) ** 2 + (py - t * dy) ** 2;
 }
 
-/** Rough interior point: centre of the largest ring's bounds, else its first vertex. */
-function interiorPoint(lyr) {
-  const rs = rings(lyr).sort((a, b) => b.length - a.length);
-  const r = rs[0];
-  const c = L.latLngBounds(r).getCenter();
-  return inRing(c, r) ? c : r[Math.floor(r.length / 2)];
+/** Label point: the grid point of the largest ring that is furthest from its edge. */
+function labelPoint(lyr) {
+  const ring = rings(lyr).sort((a, b) => L.latLngBounds(b).getNorthEast()
+    .distanceTo(L.latLngBounds(b).getSouthWest())
+    - L.latLngBounds(a).getNorthEast().distanceTo(L.latLngBounds(a).getSouthWest()))[0];
+  const box = L.latLngBounds(ring);
+  const kx = Math.cos((box.getCenter().lat * Math.PI) / 180);
+  const N = 24;
+  let best = null;
+  for (let i = 1; i < N; i += 1) {
+    for (let j = 1; j < N; j += 1) {
+      const pt = L.latLng(
+        box.getSouth() + ((box.getNorth() - box.getSouth()) * i) / N,
+        box.getWest() + ((box.getEast() - box.getWest()) * j) / N,
+      );
+      if (!inRing(pt, ring)) continue;
+      let d = Infinity;
+      for (let k = 0, m = ring.length - 1; k < ring.length; m = k, k += 1) {
+        d = Math.min(d, distSq(pt, ring[m], ring[k], kx));
+      }
+      if (!best || d > best.d) best = { pt, d };
+    }
+  }
+  return best?.pt ?? box.getCenter();
 }

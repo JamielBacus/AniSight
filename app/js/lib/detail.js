@@ -2,7 +2,7 @@
 // wording, conditions-vs-normal wording and regrouping notes. No DOM access; every
 // number comes from app/data/*.json (nothing is modelled here).
 import {
-  isNum, formatNumber, formatYield, formatRange, pctWords, quarterKey, quarterLabel,
+  isNum, formatNumber, formatPct, formatYield, formatRange, pctWords, quarterKey, quarterLabel,
   quarterIndex, parseQuarter, vsLast5Words, NO_NORMAL_LABEL, NO_NORMAL_REASON,
 } from './format.js';
 
@@ -129,8 +129,8 @@ export function chartSummary(unit, cropLabel, series) {
   const fc = f && isNum(f.y)
     ? ` The ${quarterLabel(f.x)} forecast is ${formatYield(f.y)} (80% range ${formatRange(f.lo, f.hi)}).`
     : '';
-  return `${cropLabel} yield in ${unit}, ${span}: ${n} PSA actual values with the B3 back-test `
-    + `prediction and its 80% range.${fc} The same values are in the data table.`;
+  return `${cropLabel} yield in ${unit}, ${span}: ${n} PSA figures with AniSight's estimate `
+    + `for each quarter and its 80% range.${fc} The same values are in the data table.`;
 }
 
 // ---------------------------------------------------------------- flags
@@ -320,8 +320,8 @@ export function forecastCard(row, { quarter, note, rangeNote = null, coverage = 
     area = 'No area forecast for this unit (newly regrouped, no area history)';
     production = 'no production forecast';
   }
-  const model = `${row.model ?? 'B3'} blends "same quarter last year" (B0: ${formatYield(row.b0)}) `
-    + `and "average + trend" (B2: ${formatYield(row.b2)}), both from PSA history.`;
+  const model = `The forecast blends the same quarter last year (${formatYield(row.b0)}) with the `
+    + `area's average + trend (${formatYield(row.b2)}), both from PSA history.`;
   return {
     yieldText,
     vsNormal: vsLast5Sentence(row.pct, quarter, {
@@ -405,6 +405,36 @@ export function rangeReliability(ranges, crop, unit) {
   };
 }
 
+/** Large figures at the top of the area panel: [{label, value, sub, warn}]. */
+export function forecastStats(row, { quarter, ranges, crop, unit, regroupNote = null }) {
+  if (!row) return [];
+  const p = parseQuarter(quarter);
+  const out = [{
+    label: `vs the last 5 years' Q${p?.q ?? ''} average`,
+    value: isNum(row.pct) ? formatPct(row.pct) : NO_NORMAL_LABEL,
+    sub: isNum(row.normal_5y) ? `average ${formatYield(row.normal_5y)}`
+      : `${NO_NORMAL_REASON}${regroupNote ? ` (${regroupNote})` : ''}`,
+  }, {
+    label: 'Predicted production',
+    value: isNum(row.production_mt) ? `${formatNumber(row.production_mt)} t` : NO_NORMAL_LABEL,
+    sub: isNum(row.production_mt)
+      ? `if ${formatNumber(row.area_ha)} ha is harvested, ${row.area_source === 'last_year'
+        ? `as in ${quarterLabel(sameQuarterLastYear(quarter))}` : 'this area\'s average'}`
+      : 'no area forecast for this area',
+  }];
+  const a = ranges?.crops?.[crop]?.areas?.[unit];
+  if (a) {
+    out.push({
+      label: 'Range held here in past tests',
+      value: `${formatNumber(a.share * 100)}%`,
+      sub: `${formatNumber(a.held)} of ${formatNumber(a.tested)} quarters; the goal is `
+        + `${formatNumber(ranges.target * 100)}%${a.below_target ? '. Treat it as a rough guide.' : ''}`,
+      warn: a.below_target,
+    });
+  }
+  return out;
+}
+
 /**
  * "PSA data last updated 29 Oct 2026." Null unless ranges.json was made from the same PSA
  * data as the forecast (`dataVintage`), so an old file cannot show a wrong date.
@@ -421,10 +451,10 @@ export function backtestSentence(row) {
   let inside = '';
   if (isNum(row.lo) && isNum(row.hi) && isNum(row.actual)) {
     inside = row.actual >= row.lo && row.actual <= row.hi
-      ? ' The actual fell inside the 80% range.'
-      : ` The actual fell ${row.actual < row.lo ? 'below' : 'above'} the 80% range.`;
+      ? ' PSA\'s figure fell inside the 80% range.'
+      : ` PSA's figure fell ${row.actual < row.lo ? 'below' : 'above'} the 80% range.`;
   }
   const prelim = row.flags?.includes('preliminary') ? ' (preliminary; PSA may revise it)' : '';
-  return `PSA actual ${formatYield(row.actual)}${prelim}. B3 back-test ${formatYield(row.pred)}${range}, `
+  return `PSA figure ${formatYield(row.actual)}${prelim}. AniSight's estimate ${formatYield(row.pred)}${range}, `
     + `made without that year's PSA data.${inside}`;
 }

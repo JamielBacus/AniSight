@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" href="data:,"><!-- no favicon yet; avoids a 404 in the console -->
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#17503a">
   <title>AniSight: palay and corn yield early warning, Davao Region</title>
   <meta name="description" content="Early-warning monitor for palay (rice) and corn yields in the Davao Region, forecast from PSA history before official release.">
   <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
@@ -16,8 +17,7 @@
 <body>
   <a class="skip-link" href="#unit-list-heading">Skip to the list of areas</a>
   <header class="site-header">
-    <h1>AniSight</h1>
-    <p class="tagline">Early-warning monitor for palay (rice) and corn yields in the Davao Region</p>
+    <p class="brand"><a href="index.html"><img src="favicon.svg" alt="" width="30" height="30">AniSight</a></p>
     <nav class="site-nav" aria-label="Main">
       <ul>
         <li><a href="index.html" aria-current="page">Map</a></li>
@@ -28,36 +28,50 @@
     </nav>
   </header>
 
-  <main>
-    <section class="controls" aria-label="Map controls">
-      <label for="crop">Crop</label>
-      <select id="crop"></select>
+  <main class="home">
+    <div class="intro">
+      <h1>Rice and corn yield forecasts for the Davao Region</h1>
+      <p>An early estimate for each province before the Philippine Statistics Authority (PSA)
+        publishes its figure, with a range that shows how sure we are.</p>
+    </div>
 
-      <label for="quarter">Quarter</label>
-      <div class="quarter-picker">
-        <button type="button" id="quarter-prev" aria-label="Previous quarter">&#9664;</button>
-        <select id="quarter"></select>
-        <button type="button" id="quarter-next" aria-label="Next quarter">&#9654;</button>
+    <section class="controls" aria-label="Choose what to show">
+      <fieldset class="crop-picker" id="crop">
+        <legend>Crop</legend>
+      </fieldset>
+      <div class="quarter-field">
+        <label for="quarter">Quarter</label>
+        <div class="quarter-picker">
+          <button type="button" id="quarter-prev" aria-label="Previous quarter">&#9664;</button>
+          <select id="quarter"></select>
+          <button type="button" id="quarter-next" aria-label="Next quarter">&#9654;</button>
+        </div>
       </div>
+      <p id="map-kind" class="map-kind" aria-live="polite"></p>
     </section>
-
-    <p id="map-kind" class="map-kind" aria-live="polite"></p>
     <p id="load-error" class="load-error" role="alert" hidden></p>
 
-    <div class="map-wrap">
-      <div id="map" role="region" aria-label="Map of reporting areas coloured by forecast vs the last 5 years' average; the same values are listed below"></div>
-      <p id="tile-notice" class="tile-notice" hidden>Background map unavailable; showing area shapes only.</p>
-    </div>
-    <div id="legend" class="legend"></div>
+    <div class="explore">
+      <section class="map-side" aria-label="Map">
+        <div class="map-wrap">
+          <div id="map" role="region" aria-label="Map of reporting areas coloured by forecast vs the last 5 years' average; the same values are in the list of areas"></div>
+          <p id="tile-notice" class="tile-notice" hidden>Background map unavailable; showing area shapes only.</p>
+        </div>
+        <div id="legend" class="legend"></div>
+      </section>
 
-    <section class="units" aria-labelledby="unit-list-heading">
-      <h2 id="unit-list-heading" tabindex="-1">Areas this quarter</h2>
-      <p id="range-note" class="note" hidden></p>
-      <ul id="unit-list" class="unit-list"></ul>
-      <p id="selected-unit" class="selected-unit" aria-live="polite"></p>
-      <!-- Province detail panel (js/panel.js), filled on `anisight:select-unit`. -->
-      <section id="panel" class="panel" aria-labelledby="panel-title" hidden></section>
-    </section>
+      <section class="units" aria-labelledby="unit-list-heading">
+        <h2 id="unit-list-heading" tabindex="-1">Yield by area</h2>
+        <div id="range-key" class="range-key" aria-hidden="true"></div>
+        <ul id="unit-list" class="unit-list"></ul>
+        <div id="range-axis" class="range-axis" aria-hidden="true"></div>
+        <p id="selected-unit" class="selected-unit" aria-live="polite"></p>
+        <p id="range-note" class="note range-note" hidden></p>
+      </section>
+    </div>
+
+    <!-- Province detail panel (js/panel.js), filled on `anisight:select-unit`. -->
+    <section id="panel" class="panel" aria-labelledby="panel-title" hidden></section>
   </main>
 
   <footer class="site-footer">

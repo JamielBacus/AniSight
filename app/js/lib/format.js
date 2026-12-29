@@ -201,6 +201,25 @@ export function rowsForQuarter({ predictions, forecast, features, crop, quarter 
   return { rows: out, missingGeometry };
 }
 
+// ---------------------------------------------------------------- range bars
+
+/**
+ * Shared axis for range bars: {min, max} in t/ha covering every range end, estimate,
+ * average and PSA figure in `rows`, rounded outwards to half a tonne. Null without values.
+ */
+export function rangeScale(rows) {
+  const vals = (rows ?? []).flatMap((r) => [r.lo, r.hi, r.value, r.normal5y, r.actual]).filter(isNum);
+  if (!vals.length) return null;
+  const min = Math.floor((Math.min(...vals) - 0.05) * 2) / 2;
+  const max = Math.ceil((Math.max(...vals) + 0.05) * 2) / 2;
+  return { min: Math.max(0, min), max };
+}
+
+/** Position of a value on a rangeScale, 0..100 (% from the left), clamped. */
+export function positionOnScale(v, { min, max }) {
+  return Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100));
+}
+
 // ---------------------------------------------------------------- colour scale
 
 // ColorBrewer RdYlBu, 11 classes, reversed so that blue = above the last 5 years'

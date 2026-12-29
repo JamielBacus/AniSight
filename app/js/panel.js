@@ -2,12 +2,16 @@
 // normal (context only), flags/regrouping notes and a Chart.js history chart with a
 // data-table alternative. Listens for `anisight:select-unit` on document.
 // Chart.js is loaded as a classic script (window.Chart) from app/vendor/.
-import { CROP_LABELS, quarterLabel, parseQuarter, historyVintageSentence } from './lib/format.js';
+import {
+  CROP_LABELS, quarterLabel, parseQuarter, historyVintageSentence, formatNumber, formatYield,
+  formatRange, rangeScale,
+} from './lib/format.js';
+import { rangeBar } from './rangebar.js';
 import {
   buildChartSeries, chartTableRows, chartSummary, flagMessages, forecastFlags,
   conditionsLines, regroupNotes, forecastCard, backtestSentence, partialWindowFlag,
   vsLast5Sentence, productionCoverageText, noNormalRegroupNote, rangeReliability,
-  psaUpdatedSentence,
+  psaUpdatedSentence, forecastStats,
 } from './lib/detail.js';
 
 // Okabe-Ito palette (colour-blind safe); every series also differs by line/point style.
@@ -116,9 +120,10 @@ export function createPanel(el, { meta, forecast, predictions, units, findings =
     const sections = [header];
     sections.push(forecastSection(fRow, fq, feature));
     if (!isForecastQuarter) sections.push(backtestSection(row, quarter));
-    sections.push(conditionsSection(isForecastQuarter ? fRow?.conditions : row, quarter));
-    sections.push(notesSection({ unit, quarter, row, fRow, isForecastQuarter }));
     sections.push(chartSection({ unit, cropLabel, history, fq, fRow }));
+    sections.push(h('div', { class: 'card-pair' },
+      conditionsSection(isForecastQuarter ? fRow?.conditions : row, quarter),
+      notesSection({ unit, quarter, row, fRow, isForecastQuarter })));
     sections.push(h('p', { class: 'panel-esc-hint' }, 'Press Esc to close these details.'));
 
     el.replaceChildren(...sections);
@@ -145,29 +150,34 @@ export function createPanel(el, { meta, forecast, predictions, units, findings =
     }
     const rel = rangeReliability(ranges, openCrop, openUnit);
     const updated = psaUpdatedSentence(ranges, fRow.data_vintage ?? forecast.data_vintage);
+    const regroupNote = noNormalRegroupNote({ unit: openUnit, quarter: fq, pct: fRow.pct, features });
+    const stats = forecastStats(fRow, { quarter: fq, ranges, crop: openCrop, unit: openUnit, regroupNote });
+    const scale = rangeScale([{ lo: fRow.lo, hi: fRow.hi, value: fRow.yield, normal5y: fRow.normal_5y }]);
     // append() would print a missing (null) line as the word "null", so drop those first.
     sec.append(...[
-      h('p', { class: 'fc-yield' }, h('strong', {}, 'Yield: '), card.yieldText),
-      rel ? h('p', {}, `${rel.crop} ${rel.area}`) : null,
-      h('p', {}, card.vsNormal),
-      h('dl', { class: 'fc-list' },
-        h('dt', {}, 'Harvested area'), h('dd', {}, card.area),
-        h('dt', {}, 'Predicted production'), h('dd', {}, card.production)),
-      card.note ? h('p', { class: 'note' }, `Production ${card.note}.`) : null,
-      card.productionCoverage ? h('p', { class: 'note' }, card.productionCoverage) : null,
-      h('p', { class: 'note' }, card.model),
-      h('p', { class: 'note' }, `PSA has not published ${quarterLabel(fq)} yet. ${historyVintageSentence({
-        historyThrough: fRow.history_through ?? forecast.history_through,
-        dataVintage: fRow.data_vintage ?? forecast.data_vintage,
-        labels: meta?.labels,
-      })}${updated ? ` ${updated}` : ''}`),
+      h('div', { class: 'stats' },
+        h('div', { class: 'stat stat-main' },
+          h('p', { class: 'stat-label' }, 'Forecast yield'),
+          h('p', { class: 'stat-value' }, formatYield(fRow.yield)),
+          scale ? rangeBar({ lo: fRow.lo, hi: fRow.hi, value: fRow.yield, normal: fRow.normal_5y }, scale, 'forecast') : null,
+          h('p', { class: 'stat-sub' }, `80% range ${formatRange(fRow.lo, fRow.hi)}`)),
+        stats.map((x) => h('div', { class: x.warn ? 'stat stat-warn' : 'stat' },
+          h('p', { class: 'stat-label' }, x.label),
+          h('p', { class: 'stat-value' }, x.value),
+          h('p', { class: 'stat-sub' }, x.sub)))),
+      card.productionCoverage ? h('p', { class: 'note' }, `From the yield range alone, production would be ${formatNumber(fRow.production_lo_yield_only_mt)} to ${formatNumber(fRow.production_hi_yield_only_mt)} t. ${card.productionCoverage}`) : null,
       rel?.limits.length ? h('details', { open: true },
         h('summary', {}, 'Known limits of this range'),
-        h('ul', { class: 'limit-list' }, rel.limits.map((t) => h('li', {}, t))),
-        rel.method ? h('p', { class: 'note' }, rel.method) : null) : null,
-      forecast.history_note ? h('details', {},
-        h('summary', {}, 'Why this history?'),
-        h('p', { class: 'note' }, forecast.history_note)) : null,
+        h('ul', { class: 'limit-list' }, rel.limits.map((t) => h('li', {}, t)))) : null,
+      h('details', {},
+        h('summary', {}, 'How this forecast was made'),
+        [card.model, `Harvested area: ${card.area}.`, rel ? `${rel.method ?? ''} ${rel.crop}` : null,
+          `PSA has not published ${quarterLabel(fq)} yet. ${historyVintageSentence({
+            historyThrough: fRow.history_through ?? forecast.history_through,
+            dataVintage: fRow.data_vintage ?? forecast.data_vintage,
+            labels: meta?.labels,
+          })}`, forecast.history_note].filter(Boolean).map((t) => h('p', { class: 'note' }, t))),
+      updated ? h('p', { class: 'note' }, updated) : null,
     ].filter(Boolean));
     return sec;
   }
@@ -177,7 +187,7 @@ export function createPanel(el, { meta, forecast, predictions, units, findings =
       h('h3', { id: 'bt-title' }, `Selected quarter: ${quarterLabel(quarter)}`),
       h('p', {}, backtestSentence(row) ?? 'No data for this quarter.'),
       row ? h('p', {}, vsLast5Sentence(row.pct, quarter, {
-        subject: 'B3 back-test',
+        subject: 'Estimate',
         regroupNote: noNormalRegroupNote({ unit: openUnit, quarter, pct: row.pct, features }),
       })) : null);
   }
@@ -241,13 +251,13 @@ export function createPanel(el, { meta, forecast, predictions, units, findings =
     const firstBand = series.labels.find((_, i) => series.lo[i] !== null && series.hi[i] !== null);
     const sec = h('section', { class: 'card', 'aria-labelledby': 'chart-title' },
       h('h3', { id: 'chart-title' }, 'Yield history (t/ha)'),
-      h('p', { class: 'note' }, 'Black dots: PSA actual. Blue line: B3 back-test prediction, each made without that year\'s PSA data. '
+      h('p', { class: 'note' }, 'Black dots: PSA\'s figures. Blue line: what AniSight would have said, each made without that year\'s PSA data. '
         + 'Shaded: its 80% range' + (firstBand && firstBand !== series.labels[0] ? ` (available from ${quarterLabel(firstBand)})` : '') + '. '
         + (fRow ? `Large diamond and vertical bar: the live ${quarterLabel(fq)} forecast and its 80% range. ` : '')
         + 'Gaps are quarters PSA did not report for this unit.'),
-      h('div', { class: 'toggles', role: 'group', 'aria-label': 'Show baseline forecasts' },
-        toggle('b0', 'B0: same quarter last year'),
-        toggle('b2', 'B2: average + trend')),
+      h('div', { class: 'toggles', role: 'group', 'aria-label': 'Show the two parts of the forecast' },
+        toggle('b0', 'Same quarter last year'),
+        toggle('b2', 'Average + trend')),
       h('div', { class: 'chart-box' },
         h('canvas', { id: 'history-chart', role: 'img', 'aria-label': summary })),
       series.outlier.some(Boolean) ? h('p', { class: 'note' }, 'Triangles mark PSA figures flagged as outliers.') : null,
@@ -257,7 +267,7 @@ export function createPanel(el, { meta, forecast, predictions, units, findings =
           h('table', {},
             h('caption', { class: 'sr-only' }, summary),
             h('thead', {}, h('tr', {},
-              ['Quarter', 'PSA actual', 'B3', 'B3 80% range', 'B0', 'B2'].map((t) => h('th', { scope: 'col' }, t)))),
+              ['Quarter', 'PSA figure', 'AniSight', '80% range', 'Same quarter last year', 'Average + trend'].map((t) => h('th', { scope: 'col' }, t)))),
             h('tbody', {}, rows.map((r) => h('tr', { class: r.kind === 'forecast' ? 'is-forecast' : null },
               h('th', { scope: 'row' }, r.label, r.outlier ? ' (outlier)' : '', r.preliminary ? ' (preliminary)' : ''),
               h('td', {}, r.actual), h('td', {}, r.b3), h('td', {}, r.range),
@@ -282,26 +292,26 @@ export function createPanel(el, { meta, forecast, predictions, units, findings =
         datasets: [
           { label: '80% range (low)', data: s.lo, borderWidth: 0, pointRadius: 0, fill: false, spanGaps: false },
           {
-            label: 'B3 80% range', data: s.hi, borderWidth: 0, pointRadius: 0, fill: '-1',
+            label: '80% range', data: s.hi, borderWidth: 0, pointRadius: 0, fill: '-1',
             backgroundColor: COLORS.band, borderColor: COLORS.band, spanGaps: false, pointStyle: 'rect',
           },
           {
-            label: 'B3 back-test', data: s.pred, borderColor: COLORS.b3, backgroundColor: COLORS.b3,
+            label: 'AniSight estimate', data: s.pred, borderColor: COLORS.b3, backgroundColor: COLORS.b3,
             borderWidth: 2, pointRadius: 0, pointHitRadius: 6, spanGaps: false, pointStyle: 'line',
           },
           {
-            label: 'PSA actual', data: s.actual, showLine: false, borderColor: COLORS.actual,
+            label: 'PSA figure', data: s.actual, showLine: false, borderColor: COLORS.actual,
             backgroundColor: COLORS.actual,
             pointStyle: s.outlier.map((o) => (o ? 'triangle' : 'circle')),
             pointRadius: s.outlier.map((o) => (o ? 5 : 2.5)),
           },
           {
-            label: 'B0: same quarter last year', data: s.b0, borderColor: COLORS.b0, backgroundColor: COLORS.b0,
+            label: 'Same quarter last year', data: s.b0, borderColor: COLORS.b0, backgroundColor: COLORS.b0,
             borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0, pointHitRadius: 6, spanGaps: false,
             hidden: !toggles.b0, pointStyle: 'line',
           },
           {
-            label: 'B2: average + trend', data: s.b2, borderColor: COLORS.b2, backgroundColor: COLORS.b2,
+            label: 'Average + trend', data: s.b2, borderColor: COLORS.b2, backgroundColor: COLORS.b2,
             borderDash: [2, 3], borderWidth: 1.5, pointRadius: 0, pointHitRadius: 6, spanGaps: false,
             hidden: !toggles.b2, pointStyle: 'line',
           },
@@ -346,6 +356,7 @@ export function createPanel(el, { meta, forecast, predictions, units, findings =
             labels: {
               usePointStyle: true,
               boxWidth: 10,
+              boxHeight: 7,
               filter: (item, data) => item.datasetIndex !== DS.LO && item.datasetIndex !== DS.FC_RANGE
                 && !data.datasets[item.datasetIndex].hidden
                 && data.datasets[item.datasetIndex].data.length > 0,
@@ -359,7 +370,7 @@ export function createPanel(el, { meta, forecast, predictions, units, findings =
               label(item) {
                 const i = item.dataIndex;
                 if (item.datasetIndex === DS.HI) return `80% range: ${fmt(s.lo[i])}–${fmt(s.hi[i])} t/ha`;
-                if (item.datasetIndex === DS.FC) return `Forecast (B3): ${fmt(f.y)} t/ha (80% range ${fmt(f.lo)}–${fmt(f.hi)})`;
+                if (item.datasetIndex === DS.FC) return `Forecast: ${fmt(f.y)} t/ha (80% range ${fmt(f.lo)}–${fmt(f.hi)})`;
                 const y = typeof item.raw === 'object' ? item.raw.y : item.raw;
                 return `${item.dataset.label}: ${fmt(y)} t/ha`;
               },

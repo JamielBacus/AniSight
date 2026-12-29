@@ -77,7 +77,7 @@ test('chartTableRows newest first, forecast on top; chartSummary', () => {
   const s = buildChartSeries([row(2026, 2)], { forecastQuarter: '2026Q4', forecastRow: fRow });
   const text = chartSummary('Davao City', 'Corn', s);
   assert.match(text, /Q2 2026 to Q4 2026/);
-  assert.match(text, /1 PSA actual values/);
+  assert.match(text, /1 PSA figures/);
   assert.match(text, /Q4 2026 forecast is 2\.73 t\/ha/);
   assert.equal(chartSummary('X', 'Corn', buildChartSeries([])), 'No history for X.');
 });
@@ -210,7 +210,7 @@ test('forecastCard: area, production range, note and model wording', () => {
     "5,052 t (4,211\u20135,963 t: range from yield uncertainty only (area held at last year's value))");
   assert.doesNotMatch(c.production, /80%/);
   assert.equal(c.productionCoverage, null);
-  assert.match(c.model, /B3 blends "same quarter last year" \(B0: 2\.95 t\/ha\) and "average \+ trend" \(B2: 2\.53 t\/ha\)/);
+  assert.match(c.model, /blends the same quarter last year \(2\.95 t\/ha\) with the area's average \+ trend \(2\.53 t\/ha\)/);
   assert.doesNotMatch(JSON.stringify(c), /satellite/i);
   assert.equal(forecastCard(null, { quarter: '2026Q4' }), null);
 });
@@ -236,12 +236,12 @@ test('vsLast5Sentence', () => {
 
 test('backtestSentence', () => {
   assert.match(backtestSentence(row(2026, 3, { actual: 3.911, pred: 4.145, lo: 3.789, hi: 4.58 })),
-    /PSA actual 3\.91 t\/ha\. B3 back-test 4\.15 t\/ha \(80% range 3\.79\u20134\.58 t\/ha\).*inside the 80% range/);
+    /PSA figure 3\.91 t\/ha\. AniSight's estimate 4\.15 t\/ha \(80% range 3\.79\u20134\.58 t\/ha\).*inside the 80% range/);
   assert.match(backtestSentence(row(2026, 3, { actual: 5 })), /above the 80% range/);
   assert.match(backtestSentence(row(2013, 1, { lo: null, hi: null })), /no 80% range for this quarter/);
   assert.equal(backtestSentence(null), null);
   assert.match(backtestSentence(row(2026, 3, { flags: ['preliminary'] })),
-    /^PSA actual 3\.00 t\/ha \(preliminary; PSA may revise it\)\. B3 back-test/);
+    /^PSA figure 3\.00 t\/ha \(preliminary; PSA may revise it\)\. AniSight's estimate/);
 });
 
 test('partialWindowFlag: short pointer only for partial windows', () => {

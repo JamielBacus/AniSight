@@ -6,6 +6,7 @@ import {
   CROPS, CROP_LABELS, isNum, formatNumber, formatYield, formatRange, quarterLabel,
   quarterIndex, historyVintageSentence, DEFAULT_LABELS,
 } from './format.js';
+import { formatDate } from './detail.js';
 
 const MINUS = '\u2212';
 const EN_DASH = '\u2013';
@@ -113,14 +114,48 @@ export function splitCaveats(caveats = [], crops = CROPS) {
   return out;
 }
 
+/** Short key for the model names used in the technical tables. */
+export function modelKeyHTML() {
+  return `<p class="model-key"><strong>Names in the tables:</strong> <b>B3</b> is AniSight's forecast, a
+blend of <b>B0</b> (same quarter last year) and <b>B2</b> (the area's average + trend).</p>`;
+}
+
+/** Large figures for the top of the findings page, all read from findings.json. */
+export function keyFiguresHTML(f) {
+  const h = f?.headline ?? {};
+  const tiles = [];
+  if (isNum(h.n_satellite_runs)) {
+    tiles.push([`${formatNumber(h.n_better_than_b2)} of ${formatNumber(h.n_satellite_runs)}`,
+      'satellite and rainfall models clearly beat a simple average + trend']);
+  }
+  // One tile per measure, crops in the site's usual order: "6.7% / 10.5%".
+  const pair = (values, text) => {
+    const has = CROPS.filter((c) => values[c]);
+    if (has.length) tiles.push([has.map((c) => values[c]).join(' / '), `${text}, ${has.map((c) => cropLabel(c).toLowerCase()).join(' / ')}`]);
+  };
+  const error = {};
+  for (const c of cropsIn(f?.selection)) {
+    const r = f.selection[c]?.rows?.find((x) => x.selected);
+    if (r) error[c] = `${formatNumber(r.mape, 1)}%`;
+  }
+  pair(error, 'typical error in past tests');
+  const held = Object.fromEntries((f?.interval_coverage ?? []).map((c) => [c.crop, formatShare(c.coverage)]));
+  pair(held, 'of PSA figures fell inside the 80% range');
+  if (!tiles.length) return '';
+  return `<ul class="stats key-figures" aria-label="Key figures">${tiles.map(([v, t]) => (
+    `<li class="stat"><span class="stat-value">${v}</span> <span class="stat-sub">${esc(t)}</span></li>`)).join('')}</ul>`;
+}
+
 export function headlineHTML(f) {
   const h = f?.headline ?? {};
   return `<section class="headline card" aria-labelledby="headline-title">
   <h2 id="headline-title">Main result</h2>
   <p class="headline-statement"><strong>${esc(h.statement)}</strong></p>
-  <p>${esc(h.detail)}</p>
+  ${keyFiguresHTML(f)}
   <p>The forecast shown on the map is therefore built from PSA history only. Rainfall and
   satellite greenness appear on the map page as context, not used in the forecast.</p>
+  <p class="note">${esc(h.detail)}</p>
+  ${modelKeyHTML()}
 </section>`;
 }
 
@@ -397,6 +432,7 @@ export function accuracyStatusHTML(la) {
   <p>No forecast has been scored yet. ${first} The forecasts below were logged before that
   release; when PSA publishes it, <code>cropyield score</code> fills in the actual values
   and errors.</p>
+  ${modelKeyHTML()}
   <h3>How it will be scored</h3>${how}
   <p class="note">${esc(la?.source)}</p>
 </section>`;
@@ -498,19 +534,20 @@ export function accuracyRowsHTML(la, definitions = {}, meta = {}) {
   const areaNote = definitions.area_note ?? 'assumes the same harvested area as the same quarter last year';
   const tables = [...groups.values()].map((g) => {
     const { target_quarter: q, crop } = g[0];
-    const made = [...new Set(g.map((r) => r.made_at_utc))].join(', ');
+    const made = [...new Set(g.map((r) => r.made_at_utc))]
+      .map((t) => `<time datetime="${esc(t)}">${esc(formatDate(t))}</time>`).join(', ');
     const history = historyVintageSentence({
       historyThrough: groupHistoryThrough(g, meta),
       dataVintage: g.map((r) => r.data_vintage),
       labels: meta?.labels,
     });
     const body = g.map((r) => `<tr role="row"><th scope="row" role="rowheader">${esc(r.reporting_unit)}${r.counted ? '' : (r.status === 'awaiting PSA release' ? '' : ' <span class="tag tag-muted">not counted</span>')}</th>
-${stackCell(ROW_COLS[1], `${formatYield(r.b3_yield)}<br><span class="role">likely ${formatRange(r.b3_lo80, r.b3_hi80)}</span>`)}
+${stackCell(ROW_COLS[1], `${formatYield(r.b3_yield)}<br><span class="role">80% range ${formatRange(r.b3_lo80, r.b3_hi80)}</span>`)}
 ${stackCell(ROW_COLS[2], `${formatYield(r.b0_yield, { unit: false })} / ${formatYield(r.b2_yield, { unit: false })}`)}
 ${stackCell(ROW_COLS[3], isNum(r.pred_production_mt) ? `${formatNumber(r.pred_production_mt)} t` : 'no area forecast')}
 ${actualCell(r)}${errCell(r)}</tr>`).join('\n');
     return `<h3>${esc(quarterLabel(q))}, ${esc(cropLabel(crop))}</h3>
-<p class="note">Forecast logged ${esc(made)}. ${esc(history)}</p>
+<p class="note">Forecast logged ${made}. ${esc(history)}</p>
 ${tableBlockHTML(
     `${esc(quarterLabel(q))} ${esc(cropLabel(crop))}: logged forecast vs PSA actual. Errors are forecast minus first PSA figure, t/ha.`,
     stackHead(ROW_COLS),

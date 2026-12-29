@@ -22,6 +22,27 @@ const PAGES = {
   about: { files: ['data/meta.json'], render: ([meta]) => renderAbout(meta) },
 };
 
+/** "On this page" links for long pages, built from the section headings. */
+function addContents() {
+  const heads = [...document.querySelectorAll('main h2[id]')];
+  if (heads.length < 5) return;
+  const nav = document.createElement('nav');
+  nav.className = 'toc';
+  nav.setAttribute('aria-label', 'On this page');
+  const list = document.createElement('ul');
+  for (const h of heads) {
+    const a = document.createElement('a');
+    a.href = `#${h.id}`;
+    a.textContent = h.textContent;
+    const li = document.createElement('li');
+    li.append(a);
+    list.append(li);
+  }
+  nav.append(list);
+  document.querySelector('main').prepend(nav);
+  document.querySelector('main').classList.add('has-toc');
+}
+
 async function main() {
   const page = PAGES[document.body.dataset.page];
   const out = document.getElementById('content');
@@ -33,6 +54,7 @@ async function main() {
     ]);
     out.innerHTML = page.render(data);
     out.removeAttribute('aria-busy');
+    addContents();
     const vintage = document.getElementById('vintage');
     if (vintage) {
       const meta = data.find((d) => d && d.generated_at) ?? await getJSON('data/meta.json');
