@@ -7,6 +7,16 @@
   <meta name="theme-color" content="#17503a">
   <title>About and data sources | AniSight</title>
   <meta name="description" content="How AniSight's forecast works, and the data sources and licences behind it.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AniSight">
+  <meta property="og:title" content="About and data sources | AniSight">
+  <meta property="og:description" content="How AniSight's forecast works, and the data sources and licences behind it.">
+  <meta property="og:url" content="https://anisight-app.vercel.app/about.html">
+  <meta property="og:image" content="https://anisight-app.vercel.app/assets/share-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AniSight: rice and corn yield forecasts for the Davao Region, beside a map of its provinces">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="css/style.css">
   <script type="module" src="js/pages.js"></script>
 </head>
@@ -18,8 +28,9 @@
       <ul>
         <li><a href="index.html">Map</a></li>
         <li><a href="findings.html">Findings</a></li>
-        <li><a href="accuracy.html">Live accuracy</a></li>
-        <li><a href="about.html" aria-current="page">About &amp; data</a></li>
+        <li><a href="accuracy.html">Accuracy</a></li>
+        <li><a href="case-study.html">Case study</a></li>
+        <li><a href="about.html" aria-current="page">About</a></li>
       </ul>
     </nav>
   </header>
@@ -51,6 +62,9 @@
     <p id="vintage"></p>
     <p>Sources and definitions are read from <code>data/meta.json</code>, written by
       <code>cropyield export</code>.</p>
+    <p>Built by <a href="https://github.com/JamielBacus" rel="noopener">JamielBacus</a>.
+      <a href="case-study.html">How I built this</a> ·
+      <a href="https://github.com/JamielBacus/AniSight" rel="noopener">Code on GitHub</a></p>
   </footer>
 </body>
 </html>

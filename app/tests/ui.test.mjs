@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { rangeScale, positionOnScale, contrastRatio } from '../js/lib/format.js';
 import { forecastStats } from '../js/lib/detail.js';
 import { keyFiguresHTML } from '../js/lib/pages.js';
+import { renderCaseStudy, errorBarsHTML } from '../js/lib/case.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const json = (n) => JSON.parse(read(`data/${n}.json`));
@@ -68,12 +69,40 @@ test('header, forecast and test colours are readable', () => {
   for (const n of ['forecast', 'test']) assert.ok(contrastRatio('#ffffff', v(n)) >= 3, n);
 });
 
-test('all four pages share the header, icon and one h1', () => {
-  for (const p of ['index', 'findings', 'accuracy', 'about']) {
+test('all pages share the header, icon and one h1', () => {
+  for (const p of ['index', 'findings', 'accuracy', 'about', 'case-study']) {
     const html = read(`${p}.html`);
     assert.equal(html.match(/<h1/g).length, 1, p);
     assert.match(html, /class="brand"><a href="index.html">/, p);
     assert.match(html, /favicon\.svg/, p);
     assert.equal(html.match(/aria-current="page"/g).length, 1, p);
+    assert.match(html, /og:image" content="https:\/\/anisight-app\.vercel\.app\/assets\/share-card\.png"/, p);
+    assert.match(html, /<a href="case-study\.html"/, p);
   }
+});
+
+test('link preview image is a 1200 x 630 PNG small enough to share', () => {
+  const png = readFileSync(new URL('../assets/share-card.png', import.meta.url));
+  assert.equal(png.toString('latin1', 1, 4), 'PNG');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+  assert.ok(png.length < 300_000);
+});
+
+test('case study: figures come from the data and the wording still holds', () => {
+  const live = json('live_accuracy');
+  const html = renderCaseStudy(findings, live);
+  assert.doesNotMatch(html, /undefined|NaN|\[object/);
+  assert.ok(html.includes(`I ran ${findings.headline.n_satellite_runs} models`));
+  // Claims made in words: rewrite the page if one of these stops being true.
+  assert.equal(findings.headline.satellite_improved, false);
+  const ours = (crop) => findings.selection[crop].rows.find((r) => r.selected);
+  assert.ok(ours('palay').d_b0_hi < 0, 'rice clearly beats last year');
+  for (const c of ['palay', 'corn']) {
+    assert.equal(ours(c).candidate, 'B3');
+    assert.ok(findings.selection[c].rows.every((r) => r.mae >= ours(c).mae));
+  }
+  const changed = structuredClone(findings);
+  changed.headline.n_satellite_runs = 987654;
+  assert.match(renderCaseStudy(changed, live), /987,654/);
+  assert.equal(errorBarsHTML({}), '');
 });

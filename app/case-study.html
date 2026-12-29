@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#17503a">
+  <title>How I built AniSight | Case study</title>
+  <meta name="description" content="I tried to forecast rice and corn yields from satellite images. It did not work, so I shipped something simpler and measured how often it is right.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AniSight">
+  <meta property="og:title" content="How I built AniSight | Case study">
+  <meta property="og:description" content="I tried to forecast rice and corn yields from satellite images. It did not work, so I shipped something simpler and measured how often it is right.">
+  <meta property="og:url" content="https://anisight-app.vercel.app/case-study.html">
+  <meta property="og:image" content="https://anisight-app.vercel.app/assets/share-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AniSight: rice and corn yield forecasts for the Davao Region, beside a map of its provinces">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/pages.js"></script>
+</head>
+<body data-page="case">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header">
+    <p class="brand"><a href="index.html"><img src="favicon.svg" alt="" width="30" height="30">AniSight</a></p>
+    <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="index.html">Map</a></li>
+        <li><a href="findings.html">Findings</a></li>
+        <li><a href="accuracy.html">Accuracy</a></li>
+        <li><a href="case-study.html" aria-current="page">Case study</a></li>
+        <li><a href="about.html">About</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main>
+    <h1>How I built AniSight</h1>
+    <div id="content" class="page-content" tabindex="-1" aria-busy="true">
+      <p>Loading…</p>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <p id="vintage"></p>
+    <p>Figures on this page are read from <code>data/findings.json</code> and
+      <code>data/live_accuracy.json</code>, written by <code>cropyield export</code>.</p>
+    <p>Built by <a href="https://github.com/JamielBacus" rel="noopener">JamielBacus</a>.
+      <a href="case-study.html">How I built this</a> ·
+      <a href="https://github.com/JamielBacus/AniSight" rel="noopener">Code on GitHub</a></p>
+  </footer>
+</body>
+</html>

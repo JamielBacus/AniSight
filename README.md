@@ -1,6 +1,9 @@
 # AniSight: rice and corn yield forecasts for the Davao Region
 
-**Live site:** https://anisight-app.vercel.app
+**Live site:** https://anisight-app.vercel.app ·
+**How I built it:** [case study](https://anisight-app.vercel.app/case-study.html)
+
+[![AniSight map page: forecast areas on a map beside each area's yield estimate and 80% range](docs/screenshot.png)](https://anisight-app.vercel.app)
 
 ## Question
 Can we estimate a province's rice (palay) and corn yield before the Philippine Statistics

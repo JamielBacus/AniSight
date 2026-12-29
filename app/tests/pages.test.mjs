@@ -224,7 +224,7 @@ test('about: every source, licence and attribution; honest method text', () => {
 });
 
 test('all pages share the nav and mark the current page', () => {
-  const pages = ['index.html', 'findings.html', 'accuracy.html', 'about.html'];
+  const pages = ['index.html', 'findings.html', 'accuracy.html', 'case-study.html', 'about.html'];
   for (const p of pages) {
     const html = readFileSync(`${appDir}/${p}`, 'utf8');
     const nav = /<nav class="site-nav" aria-label="Main">([\s\S]*?)<\/nav>/.exec(html);

@@ -7,6 +7,16 @@
   <meta name="theme-color" content="#17503a">
   <title>AniSight: palay and corn yield early warning, Davao Region</title>
   <meta name="description" content="Early-warning monitor for palay (rice) and corn yields in the Davao Region, forecast from PSA history before official release.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AniSight">
+  <meta property="og:title" content="AniSight: palay and corn yield early warning, Davao Region">
+  <meta property="og:description" content="Early-warning monitor for palay (rice) and corn yields in the Davao Region, forecast from PSA history before official release.">
+  <meta property="og:url" content="https://anisight-app.vercel.app/">
+  <meta property="og:image" content="https://anisight-app.vercel.app/assets/share-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AniSight: rice and corn yield forecasts for the Davao Region, beside a map of its provinces">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
   <link rel="stylesheet" href="css/style.css">
   <script src="vendor/leaflet-1.9.4/leaflet.js" defer></script>
@@ -22,8 +32,9 @@
       <ul>
         <li><a href="index.html" aria-current="page">Map</a></li>
         <li><a href="findings.html">Findings</a></li>
-        <li><a href="accuracy.html">Live accuracy</a></li>
-        <li><a href="about.html">About &amp; data</a></li>
+        <li><a href="accuracy.html">Accuracy</a></li>
+        <li><a href="case-study.html">Case study</a></li>
+        <li><a href="about.html">About</a></li>
       </ul>
     </nav>
   </header>
@@ -32,7 +43,8 @@
     <div class="intro">
       <h1>Rice and corn yield forecasts for the Davao Region</h1>
       <p>An early estimate for each province before the Philippine Statistics Authority (PSA)
-        publishes its figure, with a range that shows how sure we are.</p>
+        publishes its figure, with a range that shows how sure we are.
+        <a href="case-study.html">How I built this</a></p>
     </div>
 
     <section class="controls" aria-label="Choose what to show">
@@ -79,6 +91,9 @@
     <p>The forecast uses PSA history only. Rainfall and satellite greenness are shown as
       context, not used in the forecast. Predicted production assumes the same harvested
       area as the same quarter last year.</p>
+    <p>Built by <a href="https://github.com/JamielBacus" rel="noopener">JamielBacus</a>.
+      <a href="case-study.html">How I built this</a> ·
+      <a href="https://github.com/JamielBacus/AniSight" rel="noopener">Code on GitHub</a></p>
   </footer>
 </body>
 </html>

@@ -1,6 +1,7 @@
-// Bootstrap for findings.html, accuracy.html and about.html. The page is chosen by
+// Bootstrap for findings.html, accuracy.html, about.html and case-study.html. The page is chosen by
 // <body data-page="...">; rendering lives in js/lib/pages.js (pure, tested).
 import { renderFindings, renderAccuracy, renderAbout, esc } from './lib/pages.js';
+import { renderCaseStudy } from './lib/case.js';
 import { historyVintageSentence } from './lib/format.js';
 
 async function getJSON(path) {
@@ -18,6 +19,10 @@ const PAGES = {
   accuracy: {
     files: ['data/live_accuracy.json', 'data/meta.json'],
     render: ([la, meta]) => renderAccuracy(la, meta),
+  },
+  case: {
+    files: ['data/findings.json', 'data/live_accuracy.json'],
+    render: ([f, la]) => renderCaseStudy(f, la),
   },
   about: { files: ['data/meta.json'], render: ([meta]) => renderAbout(meta) },
 };
